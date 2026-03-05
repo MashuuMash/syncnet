@@ -4,9 +4,10 @@ Week 2: BE (for level 1 and 2 only)
 Week 3: Advanced Features.
 
 ## Authors
-523H0039 - Pham Nguyen Duy Khang
-523H0061 - Nguyen Ngoc Trinh Nghi
 523H0097 - Nguyen Cong Thinh
+523H0061 - Nguyen Ngoc Trinh Nghi
+523H0039 - Pham Nguyen Duy Khang
+
 
 ### Update days list
 Nghi updated 28/2/2026
