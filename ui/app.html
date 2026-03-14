@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<title>SyncNet</title>
+<link rel="stylesheet" href="styles.css">
+
+</head>
+
+<body>
+
+<div class="scanline"></div>
+
+<div class="app">
+
+<!-- SIDEBAR -->
+
+<div class="sidebar">
+
+<div class="sidebar-header">
+
+<h2>SyncNet</h2>
+
+<button id="themeToggle" class="theme-btn">🌙</button>
+
+</div>
+
+<div class="sidebar-menu">
+
+<a href="friends.html" class="sidebar-item">
+👥 Friends
+</a>
+
+<a href="groups.html" class="sidebar-item">
+💬 Groups
+</a>
+
+<a href="system.html" class="sidebar-item">
+⚙ System
+</a>
+
+</div>
+
+<hr>
+
+<h3>Recent Chats</h3>
+
+<div id="recentChats"></div>
+
+<hr>
+
+<div class="user-profile">
+
+<div class="avatar"></div>
+
+<div>
+
+<div class="username">You</div>
+<div class="presence online">Online</div>
+
+</div>
+
+</div>
+
+</div>
+
+<!-- MAIN AREA -->
+
+<div class="chat-area">
+
+<div class="chat-header">
+
+<div class="chat-title">Welcome to SyncNet</div>
+
+</div>
+
+<div class="chat-body">
+
+<h3>Recent Activity</h3>
+
+<div id="activityFeed"></div>
+
+</div>
+
+</div>
+
+<!-- CALL POPUP -->
+
+<div id="callPopup" class="call-popup">
+
+<div class="call-box">
+
+<h3>Incoming Call</h3>
+
+<div class="call-user">
+
+<div class="avatar"></div>
+<span>Alice</span>
+
+</div>
+
+<div class="call-actions">
+
+<button class="accept" onclick="acceptCall()">Accept</button>
+<button class="reject" onclick="rejectCall()">Reject</button>
+
+</div>
+
+</div>
+
+</div>
+
+<div id="toastContainer"></div>
+
+</div>
+
+<script src="auth.js"></script>
+<script src="call.js"></script>
+<script src="presence.js"></script>
+
+<script>
+
+const recentChats = [
+{user:"Alice", message:"See you later!", online:true},
+{user:"Bob", message:"Did you finish the report?", online:false},
+{user:"Charlie", message:"Let's push the update tonight.", online:true},
+{user:"Emma", message:"UI looks great!", online:true}
+];
+
+const activityFeed = [
+"Bob joined Developers group",
+"Alice sent a new message",
+"Emma uploaded an image",
+"Charlie started a video call"
+];
+
+function renderRecentChats(){
+
+const container = document.getElementById("recentChats");
+
+recentChats.forEach(chat => {
+
+const div = document.createElement("div");
+
+div.className="sidebar-item";
+
+div.innerHTML=`
+<div class="chat-preview">
+
+<div class="avatar"></div>
+
+<div class="chat-info">
+<div class="chat-user">${chat.user}</div>
+<div class="chat-message">${chat.message}</div>
+</div>
+
+<div class="${chat.online?'online':'offline'}"></div>
+
+</div>
+`;
+
+/* CLICK → NAVIGATE CHAT */
+
+div.addEventListener("click",()=>{
+
+window.location.href="chat.html";
+
+});
+
+container.appendChild(div);
+
+});
+
+}
+
+function renderActivity(){
+
+const container = document.getElementById("activityFeed");
+
+activityFeed.forEach(item => {
+
+const div = document.createElement("div");
+
+div.className="activity-item";
+
+div.innerText=item;
+
+container.appendChild(div);
+
+});
+
+}
+
+renderRecentChats();
+renderActivity();
+
+</script>
+
+</body>
+</html>

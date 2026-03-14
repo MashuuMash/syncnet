@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+<title>Chat - SyncNet</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+
+<div class="scanline"></div>
+
+<div class="app">
+
+<!-- SIDEBAR -->
+
+<div class="sidebar">
+
+<div class="sidebar-header">
+
+<h2>SyncNet</h2>
+
+<button id="themeToggle" class="theme-btn">🌙</button>
+
+</div>
+
+<div class="sidebar-menu">
+
+<a href="friends.html" class="sidebar-item">
+👥 Friends
+</a>
+
+<a href="groups.html" class="sidebar-item">
+💬 Groups
+</a>
+
+<a href="system.html" class="sidebar-item">
+⚙ System
+</a>
+
+</div>
+
+<hr>
+
+<h3>Recent Chats</h3>
+
+<div id="recentChats"></div>
+
+<hr>
+
+<div class="user-profile">
+
+<div class="avatar"></div>
+
+<div>
+<div class="username">You</div>
+<div class="presence online">Online</div>
+</div>
+
+</div>
+
+</div>
+
+<!-- CHAT AREA -->
+
+<div class="chat-area">
+
+<div class="chat-header">
+
+<div class="chat-user">
+
+<div class="avatar"></div>
+
+<div>
+<div class="username">Alice</div>
+<div class="presence online">Online</div>
+</div>
+
+</div>
+
+<!-- CALL BUTTON -->
+
+<div class="call-buttons">
+
+<button class="call-icon" onclick="startCall()" title="Voice Call">
+📞
+</button>
+
+<button class="call-icon" onclick="startVideoCall()" title="Video Call">
+🎥
+</button>
+
+</div>
+
+</div>
+
+<div class="chat-body" id="chatBody"></div>
+
+<div id="typingIndicator" class="typing">
+Alice is typing...
+</div>
+
+<div class="chat-input">
+
+<input type="file" id="fileInput" hidden onchange="previewFile(event)">
+
+<button onclick="openFilePicker()" title="Send Image">
+📎
+</button>
+
+<button onclick="startVoiceRecord()" title="Voice Message">
+🎤
+</button>
+
+<input type="text" id="messageInput" placeholder="Type message...">
+
+<button onclick="sendMessage()">Send</button>
+
+</div>
+
+<div id="previewPanel" class="preview-panel">
+
+<img id="previewImage">
+
+<div class="preview-actions">
+
+<button onclick="sendImage()">Send</button>
+
+<button onclick="cancelPreview()">Cancel</button>
+
+</div>
+
+</div>
+
+</div>
+
+<!-- IMAGE VIEWER -->
+
+<div id="imageViewer" class="image-viewer">
+
+<img id="viewerImage">
+
+</div>
+
+<div id="toastContainer"></div>
+
+</div>
+
+<script src="auth.js"></script>
+<script src="chat.js"></script>
+<script src="media.js"></script>
+<script src="presence.js"></script>
+
+<script>
+
+/* CALL BUTTON */
+
+function startCall(){
+window.location.href="call.html";
+}
+
+function startVideoCall(){
+window.location.href="videocall.html";
+}
+
+/* RECENT CHATS (same as app.html) */
+
+const recentChats = [
+{user:"Alice", message:"See you later!", online:true},
+{user:"Bob", message:"Did you finish the report?", online:false},
+{user:"Charlie", message:"Let's push the update tonight.", online:true},
+{user:"Emma", message:"UI looks great!", online:true}
+];
+
+function renderRecentChats(){
+
+const container=document.getElementById("recentChats");
+
+recentChats.forEach(chat=>{
+
+const div=document.createElement("div");
+
+div.className="sidebar-item";
+
+div.innerHTML=`
+<div class="chat-preview">
+
+<div class="avatar"></div>
+
+<div class="chat-info">
+<div class="chat-user">${chat.user}</div>
+<div class="chat-message">${chat.message}</div>
+</div>
+
+<div class="${chat.online?'online':'offline'}"></div>
+
+</div>
+`;
+
+div.addEventListener("click",()=>{
+
+window.location.href="chat.html";
+
+});
+
+container.appendChild(div);
+
+});
+
+}
+
+renderRecentChats();
+
+</script>
+
+</body>
+
+</html>
