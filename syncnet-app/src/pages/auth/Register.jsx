@@ -19,9 +19,7 @@ export default function Register() {
 
     try {
       const response = await api.post('/auth/register', { name, email, password });
-      localStorage.setItem("token", response.data.token);
-      localStorage.setItem("user", JSON.stringify(response.data));
-      navigate("/"); // Điều hướng về Dashboard
+      navigate("/login"); // Điều hướng người dùng mới đăng ký đến Login
     } catch (err) {
       setError(err.response?.data?.message || 'Registration Failed');
     } finally {

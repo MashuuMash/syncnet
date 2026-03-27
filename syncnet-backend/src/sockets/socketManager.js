@@ -39,12 +39,20 @@ const handleSockets = (io) => {
             socket.join(group._id.toString());
         });
 
-        socket.on('typing', ({ receiverId }) => {
-            socket.to(receiverId.toString()).emit('user_typing', { userId });
+        socket.on('typing', ({ receiverId, groupId }) => {
+            if (groupId) {
+                socket.to(groupId.toString()).emit('user_typing', { userId, groupId });
+            } else if (receiverId) {
+                socket.to(receiverId.toString()).emit('user_typing', { userId });
+            }
         });
 
-        socket.on('stop_typing', ({ receiverId }) => {
-            socket.to(receiverId.toString()).emit('user_stop_typing', { userId });
+        socket.on('stop_typing', ({ receiverId, groupId }) => {
+            if (groupId) {
+                socket.to(groupId.toString()).emit('user_stop_typing', { userId, groupId });
+            } else if (receiverId) {
+                socket.to(receiverId.toString()).emit('user_stop_typing', { userId });
+            }
         });
 
         socket.on('mark_seen', async ({ senderId }) => {

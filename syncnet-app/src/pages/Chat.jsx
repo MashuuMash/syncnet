@@ -15,6 +15,11 @@ export default function Chat() {
   const [previewImage, setPreviewImage] = useState(null);
   const [uploadFile, setUploadFile] = useState(null);
 
+  // Micro-UX State
+  const [unreadCounts, setUnreadCounts] = useState({});
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const typingTimeoutRef = useRef(null);
+
   const chatEndRef = useRef(null);
   const currentUser = JSON.parse(localStorage.getItem('user'));
 
@@ -22,11 +27,14 @@ export default function Chat() {
   useEffect(() => {
     const fetchSidebar = async () => {
         try {
-            const [usersRes, groupsRes] = await Promise.all([
-                api.get('/users'),
-                api.get('/groups')
+            const [usersRes, groupsRes, convRes] = await Promise.all([
+                api.get('/users/friends'),
+                api.get('/groups'),
+                api.get('/messages/conversations')
             ]);
             
+            const convMap = convRes.data;
+
             // Map groups to match the uniform sidebar structure
             const mappedGroups = groupsRes.data.map(g => ({
                 ...g,
@@ -34,31 +42,45 @@ export default function Chat() {
                 avatar: 'https://ui-avatars.com/api/?name=Group&background=random'
             }));
             
-            setContacts([...mappedGroups, ...usersRes.data]);
+            const sortedContacts = [...mappedGroups, ...usersRes.data].sort((a,b) => {
+                const timeA = convMap[a._id] ? new Date(convMap[a._id]).getTime() : 0;
+                const timeB = convMap[b._id] ? new Date(convMap[b._id]).getTime() : 0;
+                return timeB - timeA;
+            });
+
+            setContacts(sortedContacts);
         } catch (e) {
             console.error(e);
         }
     }
     fetchSidebar();
     
-    // Listen for online/offline presence
+    // Listen for online/offline presence globally for the sidebar
     const socket = socketService.getSocket();
     if (socket) {
       const handlePresence = ({ userId, isOnline }) => {
         setContacts(prev => prev.map(c => (!c.isGroup && c._id === userId) ? { ...c, isOnline } : c));
-        if (selectedUser && !selectedUser.isGroup && selectedUser._id === userId) {
-            setSelectedUser(prev => ({ ...prev, isOnline }));
-        }
+        setSelectedUser(prev => {
+            if (prev && !prev.isGroup && prev._id === userId) {
+                return { ...prev, isOnline };
+            }
+            return prev;
+        });
       };
+      
       socket.on('user_status_change', handlePresence);
       return () => socket.off('user_status_change', handlePresence);
     }
-  }, [selectedUser]);
+  }, []);
 
-  // Load Messages & Socket Setup
+  // Load Messages & Socket Setup when a user is selected
   useEffect(() => {
     if (!selectedUser) return;
     
+    // Reset unread logic for this user
+    setUnreadCounts(prev => ({ ...prev, [selectedUser._id]: 0 }));
+    setPartnerTyping(false);
+
     const endpoint = selectedUser.isGroup ? `/messages/group/${selectedUser._id}` : `/messages/${selectedUser._id}`;
     
     // Fetch History
@@ -73,15 +95,36 @@ export default function Chat() {
       }
 
       const handleReceive = (msg) => {
+        const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
+        const msgGroupId = msg.groupId ? (typeof msg.groupId === 'object' ? msg.groupId._id : msg.groupId) : null;
+        
         const isCurrentConversation = selectedUser.isGroup 
-            ? msg.groupId === selectedUser._id 
-            : (msg.senderId === selectedUser._id || msg.receiverId === selectedUser._id);
+            ? msgGroupId === selectedUser._id 
+            : (senderIdStr === selectedUser._id || msg.receiverId === selectedUser._id);
             
+        // Move to Top Logic
+        const badgeId = msgGroupId ? msgGroupId : senderIdStr;
+        setContacts(prev => {
+            const newList = [...prev];
+            const idx = newList.findIndex(c => c._id === badgeId);
+            if (idx !== -1) {
+                const [item] = newList.splice(idx, 1);
+                newList.unshift(item);
+            }
+            return newList;
+        });
+
         if (isCurrentConversation) {
             setMessages(prev => [...prev, msg]);
-            if (!selectedUser.isGroup && msg.senderId === selectedUser._id) {
-                socket.emit('mark_seen', { senderId: msg.senderId });
+            if (!selectedUser.isGroup && senderIdStr === selectedUser._id) {
+                socket.emit('mark_seen', { senderId: senderIdStr });
             }
+        } else {
+            // Nhảy số Badge logic
+            setUnreadCounts(prev => ({
+                ...prev,
+                [badgeId]: (prev[badgeId] || 0) + 1
+            }));
         }
       };
 
@@ -91,12 +134,27 @@ export default function Chat() {
         }
       };
 
+      const handleTyping = ({ userId, groupId }) => {
+          const isGroupMatch = selectedUser.isGroup && groupId === selectedUser._id;
+          const isUserMatch = !selectedUser.isGroup && userId === selectedUser._id;
+          
+          if (isGroupMatch || isUserMatch) {
+              setPartnerTyping(true);
+              clearTimeout(typingTimeoutRef.current);
+              typingTimeoutRef.current = setTimeout(() => {
+                  setPartnerTyping(false);
+              }, 2000);
+          }
+      };
+
       socket.on('receive_message', handleReceive);
       socket.on('messages_seen', handleSeen);
+      socket.on('user_typing', handleTyping);
 
       return () => {
         socket.off('receive_message', handleReceive);
         socket.off('messages_seen', handleSeen);
+        socket.off('user_typing', handleTyping);
       }
     }
   }, [selectedUser]);
@@ -104,7 +162,7 @@ export default function Chat() {
   // Auto Scroll
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, partnerTyping]);
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
@@ -119,6 +177,18 @@ export default function Chat() {
   const clearImage = () => {
       setPreviewImage(null);
       setUploadFile(null);
+  };
+
+  const handleInputChange = (e) => {
+      setInputText(e.target.value);
+      const socket = socketService.getSocket();
+      if (socket && selectedUser) {
+          if (selectedUser.isGroup) {
+              socket.emit('typing', { groupId: selectedUser._id });
+          } else {
+              socket.emit('typing', { receiverId: selectedUser._id });
+          }
+      }
   };
 
   const handleSendMessage = async (e) => {
@@ -151,6 +221,15 @@ export default function Chat() {
 
        const res = await api.post('/messages', payload);
        setMessages(prev => [...prev, res.data]);
+       setContacts(prev => {
+            const newList = [...prev];
+            const idx = newList.findIndex(c => c._id === selectedUser._id);
+            if (idx !== -1) {
+                const [item] = newList.splice(idx, 1);
+                newList.unshift(item);
+            }
+            return newList;
+        });
     } catch(err) {
        console.error("send failed", err);
     }
@@ -172,21 +251,31 @@ export default function Chat() {
                 <div 
                     key={contact._id} 
                     onClick={() => setSelectedUser(contact)}
-                    className={`flex items-center gap-3 p-3 rounded-xl cursor-pointer transition-colors ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
+                    className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
                 >
-                    <div className="relative">
-                        <img src={contact.avatar || 'https://via.placeholder.com/150'} className="w-12 h-12 rounded-full object-cover" alt="avatar"/>
-                        {!contact.isGroup && contact.isOnline && <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
+                    <div className="flex items-center gap-3">
+                        <div className="relative">
+                            <img src={contact.avatar || 'https://via.placeholder.com/150'} className="w-12 h-12 rounded-full object-cover" alt="avatar"/>
+                            {!contact.isGroup && contact.isOnline && <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
+                        </div>
+                        <div>
+                            <h4 className="font-bold dark:text-white">{contact.name}</h4>
+                            <p className={`text-xs truncate w-32 ${unreadCounts[contact._id] ? 'font-black text-primary' : 'text-gray-500'}`}>
+                                {contact.isGroup ? 'Group Chat' : 'Direct Message'}
+                            </p>
+                        </div>
                     </div>
-                    <div>
-                        <h4 className="font-bold dark:text-white">{contact.name}</h4>
-                        <p className="text-xs text-gray-500 truncate w-40">{contact.isGroup ? 'Group Chat' : 'Direct Message'}</p>
-                    </div>
+
+                    {/* Unread Badge Logic */}
+                    {unreadCounts[contact._id] > 0 && (
+                        <div className="w-6 h-6 rounded-full bg-primary text-white text-[10px] flex items-center justify-center font-bold">
+                            {unreadCounts[contact._id]}
+                        </div>
+                    )}
                 </div>
             ))}
         </div>
       </div>
-
 
       {/* Chat Area */}
       <div className="flex-1 flex flex-col h-full bg-white dark:bg-transparent">
@@ -215,35 +304,65 @@ export default function Chat() {
             {/* Messages */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
                 {messages.map((msg) => {
-                    const isMyMsg = msg.senderId === currentUser._id;
+                    const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
+                    const isMyMsg = senderIdStr === currentUser._id;
+                    const senderAvatar = typeof msg.senderId === 'object' ? msg.senderId.avatar : 'https://via.placeholder.com/150';
+                    const senderName = typeof msg.senderId === 'object' ? msg.senderId.name : 'Unknown';
+
                     return (
-                        <div key={msg._id} className={`flex ${isMyMsg ? 'justify-end' : 'justify-start'}`}>
-                            <div className={`max-w-[70%] p-3 rounded-2xl shadow-sm ${
-                            isMyMsg 
-                            ? 'bg-primary text-white rounded-tr-none' 
-                            : 'bg-gray-100 dark:bg-white/10 dark:text-white rounded-tl-none border dark:border-white/5'
-                            }`}>
+                        <div key={msg._id} className={`flex flex-col ${isMyMsg ? 'items-end' : 'items-start'}`}>
                             
-                            {/* Render Image if exists */}
-                            {msg.image && (
-                                <img src={msg.image} alt="attachment" className="rounded-xl mb-2 max-h-64 object-contain" />
+                            {/* Bổ sung Tên hiển thị nếu là Nhóm */}
+                            {!isMyMsg && selectedUser.isGroup && (
+                                <span className="text-[10px] text-gray-400 ml-10 mb-1">{senderName}</span>
                             )}
-                            
-                            {msg.content && <p className="text-[15px]">{msg.content}</p>}
-                            
-                            {/* Message Status Badge */}
-                            <div className={`text-[10px] mt-1 flex items-center justify-end gap-1 ${isMyMsg ? 'text-blue-200' : 'text-gray-400'}`}>
-                                {new Date(msg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                                {isMyMsg && !selectedUser.isGroup && (
-                                    <span className="font-bold uppercase tracking-wider ml-1">
-                                        • {msg.status}
-                                    </span>
+
+                            <div className="flex items-end gap-2 max-w-[70%]">
+                                
+                                {/* Bổ sung Cột Avatar nếu là nhóm nhắn */}
+                                {!isMyMsg && selectedUser.isGroup && (
+                                    <img src={senderAvatar} alt="avatar" className="w-8 h-8 rounded-full object-cover mb-1" />
                                 )}
-                            </div>
+
+                                <div className={`p-3 rounded-2xl shadow-sm ${
+                                isMyMsg 
+                                ? 'bg-primary text-white rounded-tr-none' 
+                                : 'bg-gray-100 dark:bg-white/10 dark:text-white rounded-tl-none border dark:border-white/5'
+                                }`}>
+                                
+                                {/* Render Image if exists */}
+                                {msg.image && (
+                                    <img src={msg.image} alt="attachment" className="rounded-xl mb-2 max-h-64 object-contain" />
+                                )}
+                                
+                                {msg.content && <p className="text-[15px]">{msg.content}</p>}
+                                
+                                {/* Message Status Badge */}
+                                <div className={`text-[10px] mt-1 flex items-center justify-end gap-1 ${isMyMsg ? 'text-blue-200' : 'text-gray-400'}`}>
+                                    {new Date(msg.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                                    {isMyMsg && !selectedUser.isGroup && (
+                                        <span className="font-bold uppercase tracking-wider ml-1">
+                                            • {msg.status}
+                                        </span>
+                                    )}
+                                </div>
+                                </div>
                             </div>
                         </div>
                     )
                 })}
+                
+                {/* Typing Indicator Bubble */}
+                {partnerTyping && (
+                    <div className="flex justify-start">
+                        <div className="bg-gray-100 dark:bg-white/10 p-4 rounded-2xl rounded-tl-none border dark:border-white/5 flex gap-1 items-center">
+                            <span className="w-2 h-2 rounded-full bg-gray-400 animate-bounce" style={{ animationDelay: '0ms' }}></span>
+                            <span className="w-2 h-2 rounded-full bg-gray-400 animate-bounce" style={{ animationDelay: '150ms' }}></span>
+                            <span className="w-2 h-2 rounded-full bg-gray-400 animate-bounce" style={{ animationDelay: '300ms' }}></span>
+                        </div>
+                    </div>
+                )}
+
                 <div ref={chatEndRef} />
             </div>
 
@@ -266,7 +385,7 @@ export default function Chat() {
                 <button type="button" className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-500"><Mic size={20} /></button>
                 <input 
                     value={inputText}
-                    onChange={(e) => setInputText(e.target.value)}
+                    onChange={handleInputChange}
                     placeholder="Type a message..." 
                     className="flex-1 bg-gray-100 dark:bg-white/5 border-none rounded-full px-4 py-3 dark:text-white focus:ring-1 focus:ring-primary outline-none text-sm transition-all"
                 />

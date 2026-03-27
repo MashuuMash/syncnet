@@ -23,12 +23,39 @@ const getMessages = async (req, res) => {
 // @access  Private
 const getGroupMessages = async (req, res) => {
     try {
-        const messages = await Message.find({ groupId: req.params.groupId }).sort({ createdAt: 1 });
+        const messages = await Message.find({ groupId: req.params.groupId })
+            .populate('senderId', 'name avatar')
+            .sort({ createdAt: 1 });
         res.json(messages);
     } catch (error) {
         res.status(500).json({ message: 'Server error fetching group messages' });
     }
 };
+
+// @desc    Get latest interaction mapping for sorting
+// @route   GET /api/messages/conversations
+// @access  Private
+const getConversations = async (req, res) => {
+    try {
+        const messages = await Message.find({
+            $or: [{senderId: req.user._id}, {receiverId: req.user._id}]
+        }).sort({createdAt: -1});
+
+        const convMap = {};
+        messages.forEach(m => {
+            const otherId = m.groupId ? m.groupId.toString() : 
+                (m.senderId.toString() === req.user._id.toString() ? (m.receiverId ? m.receiverId.toString() : null) : m.senderId.toString());
+            
+            if (otherId && !convMap[otherId]) {
+                convMap[otherId] = m.createdAt;
+            }
+        });
+
+        res.json(convMap);
+    } catch (error) {
+        res.status(500).json({ message: 'Server error mapping conversations' });
+    }
+}
 
 // @desc    Send a new message (1-1 or Group)
 // @route   POST /api/messages
@@ -44,13 +71,16 @@ const sendMessage = async (req, res) => {
             return res.status(400).json({ message: 'Message cannot be empty' });
         }
 
-        const message = await Message.create({
+        let message = await Message.create({
             senderId: req.user._id,
             receiverId,
             groupId,
             content,
             image
         });
+
+        // Ensure we load sender details before broadcasting it
+        message = await message.populate('senderId', 'name avatar');
 
         // Broadcast using socket tied to Express
         if (req.io) {
@@ -68,4 +98,4 @@ const sendMessage = async (req, res) => {
     }
 };
 
-module.exports = { getMessages, getGroupMessages, sendMessage };
+module.exports = { getMessages, getGroupMessages, sendMessage, getConversations };

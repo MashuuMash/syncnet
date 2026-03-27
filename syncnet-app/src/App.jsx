@@ -12,6 +12,16 @@ import Settings from './pages/Settings'
 import CallContainer from './pages/call/CallContainer'
 import NotFound from './pages/NotFound'
 
+import { Navigate } from 'react-router-dom';
+
+const ProtectedRoute = ({ children }) => {
+  const user = localStorage.getItem('user');
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
+
 function App() {
   return (
     <Routes>
@@ -20,7 +30,7 @@ function App() {
       <Route path="/register" element={<Register />} />
       
       {/* Route chính sử dụng MainLayout (có Sidebar) */}
-      <Route path="/" element={<MainLayout />}>
+      <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route index element={<Dashboard />} />
         <Route path="chat" element={<Chat />} />
         <Route path="friends" element={<Friends />} />
