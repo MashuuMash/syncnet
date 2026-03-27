@@ -1,16 +1,37 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Moon, Sun, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
+import api from '../../lib/axios';
+import { socketService } from '../../lib/socket';
 
 const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  
   const navigate = useNavigate();
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
-    // Giả lập logic đăng nhập từ auth.js cũ
-    localStorage.setItem("token", "mock-jwt"); 
-    navigate("/"); // Chuyển hướng về Dashboard sau khi đăng nhập
+    setLoading(true);
+    setError('');
+    
+    try {
+      const response = await api.post('/auth/login', { email, password });
+      localStorage.setItem("token", response.data.token); 
+      localStorage.setItem("user", JSON.stringify(response.data));
+      
+      // Khởi tạo connection Real-time
+      socketService.connect();
+
+      navigate("/"); // Chuyển hướng về Dashboard sau khi đăng nhập
+    } catch (err) {
+      setError(err.response?.data?.message || 'Authentication Failed');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -26,6 +47,12 @@ const Login = () => {
           </div>
         </div>
 
+        {error && (
+            <div className="mb-4 p-3 bg-red-100/10 border border-red-500/50 text-red-500 rounded-lg text-sm text-center">
+              {error}
+            </div>
+        )}
+
         <form onSubmit={handleLogin} className="space-y-6">
           <div className="space-y-2">
             <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">Email Address</label>
@@ -35,6 +62,8 @@ const Login = () => {
                 type="email" 
                 required 
                 placeholder="name@company.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 className="w-full pl-10 pr-4 py-3 bg-gray-50 dark:bg-white/5 border dark:border-white/10 rounded-xl dark:text-white focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
               />
             </div>
@@ -48,6 +77,8 @@ const Login = () => {
                 type={showPassword ? "text" : "password"} 
                 required 
                 placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 className="w-full pl-10 pr-10 py-3 bg-gray-50 dark:bg-white/5 border dark:border-white/10 rounded-xl dark:text-white focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
               />
               <button 
@@ -60,8 +91,8 @@ const Login = () => {
             </div>
           </div>
 
-          <button className="w-full py-4 bg-primary hover:bg-primary-hover text-white rounded-xl font-bold shadow-lg shadow-primary/20 transition-all transform hover:scale-[1.02] active:scale-[0.98]">
-            Sign In
+          <button disabled={loading} className="w-full py-4 bg-primary hover:bg-primary-hover text-white rounded-xl font-bold shadow-lg shadow-primary/20 transition-all transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50">
+            {loading ? 'Authenticating...' : 'Sign In'}
           </button>
         </form>
 
