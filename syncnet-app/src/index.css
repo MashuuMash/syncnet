@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* Định nghĩa cấu hình ngay trong CSS thay vì file JS */
+@theme {
+  --color-primary: #5865f2;
+  --color-primary-hover: #3f8ef5;
+  --color-cyber-green: #00ff9c;
+  --color-cyber-bg: #050505;
+}
+
+/* Các utility tùy chỉnh phải đặt sau @import */
+@utility scanline {
+  pointer-events: none;
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255,255,255,0.03),
+    rgba(255,255,255,0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.2;
+  mix-blend-mode: overlay;
+  animation: scanMove 6s linear infinite;
+}
+
+@keyframes scanMove {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(10px); }
+}

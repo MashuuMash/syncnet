@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<title>Video Call - SyncNet</title>
+<link rel="stylesheet" href="styles.css">
+
+</head>
+
+<body>
+
+<div class="call-container">
+
+<video id="remoteVideo" autoplay></video>
+
+<video id="localVideo" autoplay muted></video>
+
+<div class="call-controls">
+
+<button class="call-control" onclick="toggleMic()" title="Toggle microphone">
+🎤
+</button>
+
+<button class="call-control" onclick="toggleCamera()" title="Toggle camera">
+📷
+</button>
+
+<button class="call-control end" onclick="endCall()" title="End call">
+📞
+</button>
+
+</div>
+
+</div>
+
+<script src="videocall.js"></script>
+
+</body>
+
+</html>

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+
+<title>Login - SyncNet</title>
+<link rel="stylesheet" href="styles.css">
+
+</head>
+
+<body>
+
+<!-- Scanline Overlay -->
+<div class="scanline"></div>
+
+<div class="auth-container">
+
+<div class="auth-top">
+<h1>SyncNet</h1>
+<button id="themeToggle" class="theme-btn">🌙</button>
+</div>
+
+<form id="loginForm">
+
+<div class="input-group">
+<label>Email</label>
+<input type="email" required>
+</div>
+
+<div class="input-group password-group">
+
+<label>Password</label>
+
+<div class="password-wrapper">
+<input id="passwordInput" type="password" required>
+<span id="togglePassword" class="eye">👁</span>
+</div>
+
+</div>
+
+<button class="btn">Login</button>
+
+</form>
+
+<div class="link">
+<a href="register.html">Create account</a>
+</div>
+
+</div>
+
+<script src="auth.js"></script>
+
+</body>
+</html>
