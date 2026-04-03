@@ -84,6 +84,16 @@ const rejectFriendRequest = async (req, res) => {
     } catch (e) { res.status(500).json({ message: "Server error" }); }
 };
 
+const cancelFriendRequest = async (req, res) => {
+    try {
+        const { id } = req.params;
+        await User.findByIdAndUpdate(id, {
+            $pull: { friendRequests: req.user._id }
+        });
+        res.json({ message: "Friend request cancelled" });
+    } catch (e) { res.status(500).json({ message: "Server error" }); }
+};
+
 const unfriendUser = async (req, res) => {
     try {
         const { id } = req.params;
@@ -134,4 +144,4 @@ const clearChat = async (req, res) => {
     } catch(e) { res.status(500).json({ message: "Server error" }); }
 };
 
-module.exports = { getUsers, getMe, getFriends, sendFriendRequest, acceptFriendRequest, rejectFriendRequest, unfriendUser, toggleArchiveChat, clearChat };
+module.exports = { getUsers, getMe, getFriends, sendFriendRequest, acceptFriendRequest, rejectFriendRequest, cancelFriendRequest, unfriendUser, toggleArchiveChat, clearChat };

@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Search, MoreVertical, MessageSquare, UserPlus, Check, X, Users as UsersIcon, UserCheck, Inbox } from 'lucide-react';
+import { Search, MoreVertical, MessageSquare, UserPlus, Check, X, Users as UsersIcon, UserCheck, Inbox, Clock, UserMinus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 
 export default function Friends() {
-  const [activeTab, setActiveTab] = useState('EXPLORE'); // 'EXPLORE' | 'REQUESTS'
+  const [activeTab, setActiveTab] = useState('FRIENDS'); // 'FRIENDS' | 'REQUESTS' | 'PENDING'
   const [users, setUsers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [search, setSearch] = useState('');
+  const [popoverId, setPopoverId] = useState(null);
+  const [unfriendConfirm, setUnfriendConfirm] = useState(null);
   const navigate = useNavigate();
 
   const fetchUsers = async () => {
@@ -56,12 +58,32 @@ export default function Friends() {
       } catch(e) { console.error(e); }
   }
 
+  const handleUnfriend = async () => {
+      if (!unfriendConfirm) return;
+      try {
+          await api.post(`/users/unfriend/${unfriendConfirm._id}`);
+          fetchUsers();
+          setUnfriendConfirm(null);
+      } catch(e) { console.error(e); }
+  };
+
   if (!currentUser) return null;
 
   // Render logic filtering
-  const displayUsers = activeTab === 'EXPLORE' 
-      ? users.filter(u => !currentUser.friendRequests.includes(u._id))
-      : users.filter(u => currentUser.friendRequests.includes(u._id));
+  const isSearching = search.trim().length > 0;
+  let displayUsers = [];
+  
+  if (isSearching) {
+      displayUsers = users;
+  } else {
+      if (activeTab === 'FRIENDS') {
+          displayUsers = users.filter(u => currentUser.friends.includes(u._id));
+      } else if (activeTab === 'REQUESTS') {
+          displayUsers = users.filter(u => currentUser.friendRequests.includes(u._id));
+      } else if (activeTab === 'PENDING') {
+          displayUsers = users.filter(u => u.friendRequests?.includes(currentUser._id));
+      }
+  }
 
   return (
     <div className="p-8 max-w-5xl mx-auto w-full h-full flex flex-col">
@@ -81,33 +103,47 @@ export default function Friends() {
         </div>
       </div>
 
-      <div className="flex gap-4 mb-6 border-b dark:border-white/10 pb-2">
+      {!isSearching && (
+      <div className="flex gap-6 mb-6 border-b dark:border-white/10 pb-2">
           <button 
-              onClick={() => setActiveTab('EXPLORE')}
-              className={`pb-2 px-4 font-bold border-b-2 transition-colors ${activeTab === 'EXPLORE' ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-white'}`}
+              onClick={() => setActiveTab('FRIENDS')}
+              className={`pb-2 px-2 font-bold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'FRIENDS' ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-white'}`}
           >
-              Explore Network
+              <UsersIcon size={18} /> My Friends
           </button>
           <button 
               onClick={() => setActiveTab('REQUESTS')}
-              className={`pb-2 px-4 font-bold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'REQUESTS' ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-white'}`}
+              className={`pb-2 px-2 font-bold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'REQUESTS' ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-white'}`}
           >
-              Friend Requests 
+              <Inbox size={18} /> Incoming Requests 
               {currentUser.friendRequests.length > 0 && (
-                  <span className="bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">{currentUser.friendRequests.length}</span>
+                  <span className="bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">{currentUser.friendRequests.length}</span>
               )}
           </button>
+          <button 
+              onClick={() => setActiveTab('PENDING')}
+              className={`pb-2 px-2 font-bold border-b-2 transition-colors flex items-center gap-2 ${activeTab === 'PENDING' ? 'border-primary text-primary' : 'border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-white'}`}
+          >
+              <Clock size={18} /> Pending Sent
+          </button>
       </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto pr-2 overflow-x-hidden">
-        <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
+      {isSearching && (
+          <div className="mb-4 text-gray-500 font-bold dark:text-gray-400">
+              Search results for "{search}"
+          </div>
+      )}
+
+      <div className="flex-1 overflow-y-auto pr-2 overflow-x-hidden relative" onClick={() => setPopoverId(null)}>
+        <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-2">
             {displayUsers.map(u => {
                 const isFriend = currentUser.friends.includes(u._id);
-                // Cannot detect if out-going request unless we expose it on the users model or getMe, but can hack frontend state or ignore for MVP.
-                // Assuming "Add Friend" sends a request without visual UI swap until reload for MVP since Backend lacks sent requests array tracking tracking unless we query Target User.
+                const isIncoming = currentUser.friendRequests.includes(u._id);
+                const isOutgoing = u.friendRequests?.includes(currentUser._id);
                 
                 return (
-                    <div key={u._id} className="p-4 bg-white dark:bg-white/5 rounded-2xl border dark:border-white/10 flex justify-between items-center hover:shadow-lg transition-all transform hover:-translate-y-0.5">
+                    <div key={u._id} className="p-4 bg-white dark:bg-white/5 rounded-2xl border dark:border-white/10 flex justify-between items-center hover:shadow-lg transition-all transform hover:-translate-y-0.5 relative group">
                         <div className="flex items-center gap-4">
                             <div className="relative">
                                 <img src={u.avatar} alt={u.name} className="w-14 h-14 rounded-full object-cover" />
@@ -121,35 +157,46 @@ export default function Friends() {
                             </div>
                         </div>
                         
-                        <div className="flex gap-2">
-                            {activeTab === 'EXPLORE' && (
+                        <div className="flex gap-2 relative">
+                            {isFriend ? (
                                 <>
-                                    {isFriend ? (
-                                        <button onClick={() => handleChat(u)} className="px-4 py-2 bg-primary/10 text-primary font-bold hover:bg-primary hover:text-white rounded-xl transition-colors flex items-center gap-2">
-                                            <MessageSquare size={18} /> Message
-                                        </button>
-                                    ) : (
-                                        <button onClick={() => handleAction('friend-request', u._id)} className="p-3 bg-gray-100 hover:bg-gray-200 dark:bg-white/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300 rounded-xl transition-colors tooltip" title="Add Friend">
-                                            <UserPlus size={18} />
-                                        </button>
+                                    <button onClick={() => handleChat(u)} className="px-4 py-2 bg-primary/10 text-primary font-bold hover:bg-primary hover:text-white rounded-xl transition-colors flex items-center gap-2">
+                                        <MessageSquare size={18} /> Message
+                                    </button>
+                                    <button 
+                                        onClick={(e) => { e.stopPropagation(); setPopoverId(popoverId === u._id ? null : u._id) }} 
+                                        className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-xl text-gray-500 dark:text-gray-300 transition-colors"
+                                    >
+                                        <MoreVertical size={18} />
+                                    </button>
+                                    
+                                    {/* Unfriend Menu Popover */}
+                                    {popoverId === u._id && (
+                                        <div className="absolute right-0 top-12 w-48 bg-white dark:bg-gray-800 shadow-xl border dark:border-white/10 rounded-xl overflow-hidden z-20">
+                                            <button onClick={() => setUnfriendConfirm(u)} className="w-full text-left px-4 py-3 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition font-bold">
+                                                Hủy kết bạn
+                                            </button>
+                                        </div>
                                     )}
                                 </>
-                            )}
-                            
-                            {activeTab === 'REQUESTS' && (
+                            ) : isIncoming ? (
                                 <div className="flex gap-2">
-                                    <button onClick={() => handleAction('friend-accept', u._id)} className="p-2.5 bg-green-500/10 text-green-600 hover:bg-green-500 hover:text-white rounded-xl transition-colors tooltip" title="Accept">
-                                        <Check size={20} />
+                                    <button onClick={() => handleAction('friend-accept', u._id)} className="p-2.5 bg-green-500 text-white rounded-xl hover:scale-105 transition-transform tooltip" title="Accept">
+                                        <Check size={18} />
                                     </button>
-                                    <button onClick={() => handleAction('friend-reject', u._id)} className="p-2.5 bg-red-500/10 text-red-600 hover:bg-red-500 hover:text-white rounded-xl transition-colors tooltip" title="Decline">
-                                        <X size={20} />
+                                    <button onClick={() => handleAction('friend-reject', u._id)} className="p-2.5 bg-gray-100 hover:bg-red-100 text-gray-500 hover:text-red-500 dark:bg-white/5 dark:hover:bg-red-500/20 rounded-xl transition-colors tooltip" title="Decline">
+                                        <X size={18} />
                                     </button>
                                 </div>
+                            ) : isOutgoing ? (
+                                <button onClick={() => handleAction('cancel-request', u._id)} className="px-4 py-2 bg-yellow-500/10 text-yellow-600 hover:bg-yellow-500 hover:text-white rounded-xl font-bold transition-colors">
+                                    Hủy lời mời
+                                </button>
+                            ) : (
+                                <button onClick={() => handleAction('friend-request', u._id)} className="px-4 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-white/5 dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 font-bold rounded-xl transition-colors flex items-center gap-2">
+                                    <UserPlus size={18} /> Add
+                                </button>
                             )}
-                            
-                            <button className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-xl dark:text-white transition-colors">
-                            <MoreVertical size={18} />
-                            </button>
                         </div>
                     </div>
                 )
