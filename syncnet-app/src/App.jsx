@@ -11,7 +11,9 @@ import Groups from './pages/Groups'
 import Settings from './pages/Settings'
 import CallContainer from './pages/call/CallContainer'
 import NotFound from './pages/NotFound'
-
+import { useEffect } from 'react';
+import { socketService } from './lib/socket';
+import { initGlobalCallListener } from './lib/globalCallHandler';
 import { Navigate } from 'react-router-dom';
 
 const ProtectedRoute = ({ children }) => {
@@ -23,6 +25,19 @@ const ProtectedRoute = ({ children }) => {
 };
 
 function App() {
+  useEffect(() => {
+    const socket = socketService.getSocket();//  QUAN TRỌNG
+    if (!socket) return;
+
+    socket.on('call:incoming', (data) => {
+      window.dispatchEvent(new CustomEvent('incoming_call', { detail: data }));
+    });
+
+    socket.on('call:end', (data) => {
+      window.dispatchEvent(new CustomEvent('call_end', { detail: data }));
+    });
+
+  }, []);
   return (
     <Routes>
       {/* Các trang Login/Register không dùng Sidebar */}
@@ -33,7 +48,6 @@ function App() {
       <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route index element={<Dashboard />} />
         <Route path="chat" element={<Chat />} />
-        <Route path="archive" element={<Chat isArchiveMode={true} />} />
         <Route path="friends" element={<Friends />} />
         <Route path="groups" element={<Groups />} />
         <Route path="settings" element={<Settings />} /> 
