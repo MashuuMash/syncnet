@@ -84,6 +84,19 @@ const rejectFriendRequest = async (req, res) => {
     } catch (e) { res.status(500).json({ message: "Server error" }); }
 };
 
+const unfriendUser = async (req, res) => {
+    try {
+        const { id } = req.params;
+        await User.findByIdAndUpdate(req.user._id, { $pull: { friends: id } });
+        await User.findByIdAndUpdate(id, { $pull: { friends: req.user._id } });
+        
+        if (req.io) {
+            req.io.to(id).emit('user_unfriended', { by: req.user._id });
+        }
+        res.json({ message: "Unfriended successfully" });
+    } catch (e) { res.status(500).json({ message: "Server error" }); }
+};
+
 const getFriends = async (req, res) => {
     try {
         const user = await User.findById(req.user._id).populate('friends', '-password');
@@ -91,4 +104,4 @@ const getFriends = async (req, res) => {
     } catch(e) { res.status(500).json({ message: "Server error" }); }
 };
 
-module.exports = { getUsers, getMe, getFriends, sendFriendRequest, acceptFriendRequest, rejectFriendRequest };
+module.exports = { getUsers, getMe, getFriends, sendFriendRequest, acceptFriendRequest, rejectFriendRequest, unfriendUser };

@@ -8,7 +8,7 @@ export const useToast = () => {
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000); // Tự động đóng sau 3 giây
+    }, 3000);
   }, []);
 
   return { toasts, showToast };

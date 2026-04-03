@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X } from 'lucide-react';
+import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, Info, UserMinus } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
@@ -19,6 +19,11 @@ export default function Chat() {
   const [unreadCounts, setUnreadCounts] = useState({});
   const [partnerTyping, setPartnerTyping] = useState(false);
   const typingTimeoutRef = useRef(null);
+  
+  // Right Sidebar & Unfriend State
+  const [showRightSidebar, setShowRightSidebar] = useState(false);
+  const [unfriendConfirm, setUnfriendConfirm] = useState(false);
+  const [currentUserFriends, setCurrentUserFriends] = useState([]);
 
   const chatEndRef = useRef(null);
   const currentUser = JSON.parse(localStorage.getItem('user'));
@@ -27,13 +32,16 @@ export default function Chat() {
   useEffect(() => {
     const fetchSidebar = async () => {
         try {
-            const [usersRes, groupsRes, convRes] = await Promise.all([
-                api.get('/users/friends'),
+            const [usersRes, groupsRes, convRes, meRes] = await Promise.all([
+                api.get('/users'),
                 api.get('/groups'),
-                api.get('/messages/conversations')
+                api.get('/messages/conversations'),
+                api.get('/users/me')
             ]);
             
             const convMap = convRes.data;
+            const currentDb = meRes.data;
+            setCurrentUserFriends(currentDb.friends);
 
             // Map groups to match the uniform sidebar structure
             const mappedGroups = groupsRes.data.map(g => ({
@@ -42,7 +50,8 @@ export default function Chat() {
                 avatar: 'https://ui-avatars.com/api/?name=Group&background=random'
             }));
             
-            const sortedContacts = [...mappedGroups, ...usersRes.data].sort((a,b) => {
+            const activeContacts = usersRes.data.filter(u => convMap[u._id] || currentDb.friends.includes(u._id));
+            const sortedContacts = [...mappedGroups, ...activeContacts].sort((a,b) => {
                 const timeA = convMap[a._id] ? new Date(convMap[a._id]).getTime() : 0;
                 const timeB = convMap[b._id] ? new Date(convMap[b._id]).getTime() : 0;
                 return timeB - timeA;
@@ -235,6 +244,16 @@ export default function Chat() {
     }
   };
 
+  const handleUnfriend = async () => {
+      try {
+          await api.post(`/users/unfriend/${selectedUser._id}`);
+          setCurrentUserFriends(prev => prev.filter(id => id !== selectedUser._id));
+          setUnfriendConfirm(false);
+      } catch(e) { console.error(e); }
+  };
+
+  const isFriend = selectedUser && !selectedUser.isGroup && currentUserFriends.includes(selectedUser._id);
+
   return (
     <div className="flex h-full bg-white dark:bg-transparent overflow-hidden">
       {/* Sidebar List */}
@@ -298,6 +317,11 @@ export default function Chat() {
                 <div className="flex gap-2">
                 <button className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Phone size={20} /></button>
                 <button className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Video size={20} /></button>
+                {!selectedUser.isGroup && (
+                    <button onClick={() => setShowRightSidebar(!showRightSidebar)} className={`p-2 rounded-full transition ${showRightSidebar ? 'bg-primary text-white' : 'hover:bg-gray-100 dark:hover:bg-white/10 text-primary'}`}>
+                        <Info size={20} />
+                    </button>
+                )}
                 </div>
             </div>
 
@@ -367,6 +391,11 @@ export default function Chat() {
             </div>
 
             {/* Input Area */}
+            {(!selectedUser.isGroup && !isFriend) ? (
+                <div className="p-6 border-t dark:border-white/10 bg-gray-50 dark:bg-black/40 text-center">
+                    <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Bạn và tài khoản này không còn kết nối với nhau.</p>
+                </div>
+            ) : (
             <form onSubmit={handleSendMessage} className="p-4 border-t dark:border-white/10 bg-white/50 dark:bg-black/20 flex flex-col">
                 
                 {/* Image Preview Area */}
@@ -394,6 +423,7 @@ export default function Chat() {
                 </button>
                 </div>
             </form>
+            )}
             </>
         ) : (
             <div className="flex-1 flex flex-col items-center justify-center opacity-50 dark:text-white">
@@ -403,6 +433,58 @@ export default function Chat() {
             </div>
         )}
       </div>
+
+      {/* Right Sidebar Info Panel */}
+      {showRightSidebar && selectedUser && !selectedUser.isGroup && (
+          <div className="w-80 border-l dark:border-white/10 bg-white dark:bg-transparent flex flex-col items-center py-8 z-10 shadow-xl overflow-y-auto hidden md:flex">
+                <div className="relative mb-4">
+                    <img src={selectedUser.avatar} className="w-24 h-24 rounded-full object-cover shadow-sm ring-4 ring-gray-50 dark:ring-white/5" />
+                    {selectedUser.isOnline && <span className="absolute bottom-1 right-1 w-5 h-5 bg-green-500 border-4 border-white dark:border-[#121212] rounded-full"></span>}
+                </div>
+                <h3 className="text-2xl font-black dark:text-white text-center leading-tight">{selectedUser.name}</h3>
+                <p className={`text-sm mt-1 mb-8 ${selectedUser.isOnline ? 'text-green-500 font-bold' : 'text-gray-500'}`}>{selectedUser.isOnline ? 'Đang hoạt động' : 'Ngoại tuyến'}</p>
+                
+                <div className="w-full px-4 space-y-2">
+                    <button className="flex justify-between items-center w-full px-4 py-3 bg-gray-50 dark:bg-white/5 hover:bg-gray-100 dark:hover:bg-white/10 rounded-2xl transition">
+                        <span className="font-bold dark:text-white text-sm">File phương tiện & File</span>
+                        <span className="text-xl">›</span>
+                    </button>
+                    <button className="flex justify-between items-center w-full px-4 py-3 bg-gray-50 dark:bg-white/5 hover:bg-gray-100 dark:hover:bg-white/10 rounded-2xl transition">
+                        <span className="font-bold dark:text-white text-sm">Quyền riêng tư & Hỗ trợ</span>
+                        <span className="text-xl">›</span>
+                    </button>
+                </div>
+
+                <div className="mt-8 px-4 w-full">
+                {isFriend ? (
+                    <button onClick={() => setUnfriendConfirm(true)} className="flex items-center justify-center w-full gap-2 px-4 py-3 bg-red-50 text-red-600 hover:bg-red-500 hover:text-white dark:bg-red-500/10 dark:hover:bg-red-500 rounded-2xl font-bold transition">
+                        <UserMinus size={18} /> Hủy kết bạn
+                    </button>
+                ) : (
+                    <div className="px-4 py-3 bg-gray-100 dark:bg-white/5 rounded-2xl text-gray-500 text-sm italic text-center font-bold">
+                        Đã hủy kết bạn
+                    </div>
+                )}
+                </div>
+          </div>
+      )}
+
+      {/* Unfriend Modal */}
+      {unfriendConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 shadow-2xl transition-all">
+            <div className="bg-white dark:bg-[#1f1f1f] rounded-3xl w-full max-w-sm p-8 text-center animate-in zoom-in-95 duration-200">
+                <div className="w-16 h-16 bg-red-100 dark:bg-red-500/20 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <UserMinus size={32} />
+                </div>
+                <h3 className="text-2xl font-black dark:text-white mb-2">Hủy kết bạn</h3>
+                <p className="text-gray-500 dark:text-gray-400 mb-8 text-sm">Bạn có chắc chắn muốn hủy kết bạn với <b>{selectedUser?.name}</b>? Hai người sẽ không thể tiếp tục nhắn tin cho nhau nữa (đoạn chat cũ vẫn được giữ).</p>
+                <div className="flex gap-3">
+                    <button onClick={() => setUnfriendConfirm(false)} className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 dark:bg-white/5 dark:hover:bg-white/10 text-gray-700 dark:text-white rounded-xl font-bold transition">Hủy</button>
+                    <button onClick={handleUnfriend} className="flex-1 px-4 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition">Đồng ý</button>
+                </div>
+            </div>
+        </div>
+      )}
     </div>
   );
 }

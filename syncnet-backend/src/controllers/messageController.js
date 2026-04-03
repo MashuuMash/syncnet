@@ -71,6 +71,14 @@ const sendMessage = async (req, res) => {
             return res.status(400).json({ message: 'Message cannot be empty' });
         }
 
+        if (receiverId) {
+            // Xác minh người nhận có nằm trong list bạn bè không (chặn spam)
+            const senderInfo = await require('../models/User.schema').findById(req.user._id);
+            if (!senderInfo.friends.includes(receiverId)) {
+                return res.status(403).json({ message: "Chỉ bạn bè mới có thể gửi tin nhắn cho nhau" });
+            }
+        }
+
         let message = await Message.create({
             senderId: req.user._id,
             receiverId,
