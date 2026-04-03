@@ -104,4 +104,34 @@ const getFriends = async (req, res) => {
     } catch(e) { res.status(500).json({ message: "Server error" }); }
 };
 
-module.exports = { getUsers, getMe, getFriends, sendFriendRequest, acceptFriendRequest, rejectFriendRequest, unfriendUser };
+const toggleArchiveChat = async (req, res) => {
+    try {
+        const { targetId } = req.params;
+        const user = await User.findById(req.user._id);
+        
+        let isArchived = false;
+        if (user.archivedChats.includes(targetId)) {
+            await User.findByIdAndUpdate(req.user._id, { $pull: { archivedChats: targetId } });
+        } else {
+            await User.findByIdAndUpdate(req.user._id, { $addToSet: { archivedChats: targetId } });
+            isArchived = true;
+        }
+        res.json({ message: "Success", isArchived });
+    } catch(e) { res.status(500).json({ message: "Server error" }); }
+};
+
+const clearChat = async (req, res) => {
+    try {
+        const { targetId } = req.params;
+        const user = await User.findById(req.user._id);
+
+        // Remove existing tracking for this targetId if it exists
+        const updatedClearedChats = user.clearedChats.filter(c => c.targetId !== targetId);
+        updatedClearedChats.push({ targetId, clearedAt: new Date() });
+
+        await User.findByIdAndUpdate(req.user._id, { clearedChats: updatedClearedChats });
+        res.json({ message: "Chat cleared successfully" });
+    } catch(e) { res.status(500).json({ message: "Server error" }); }
+};
+
+module.exports = { getUsers, getMe, getFriends, sendFriendRequest, acceptFriendRequest, rejectFriendRequest, unfriendUser, toggleArchiveChat, clearChat };

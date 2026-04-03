@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
-import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, Info, UserMinus } from 'lucide-react';
+import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, Info, UserMinus, MoreVertical } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 
-export default function Chat() {
+export default function Chat({ isArchiveMode = false }) {
   const location = useLocation();
   const [contacts, setContacts] = useState([]);
   const [selectedUser, setSelectedUser] = useState(location.state?.selectedUser || null);
@@ -25,6 +25,10 @@ export default function Chat() {
   const [unfriendConfirm, setUnfriendConfirm] = useState(false);
   const [currentUserFriends, setCurrentUserFriends] = useState([]);
 
+  // Popover State 
+  const [popoverId, setPopoverId] = useState(null);
+  const [archivedChatsSync, setArchivedChatsSync] = useState([]);
+
   const chatEndRef = useRef(null);
   const currentUser = JSON.parse(localStorage.getItem('user'));
 
@@ -42,6 +46,7 @@ export default function Chat() {
             const convMap = convRes.data;
             const currentDb = meRes.data;
             setCurrentUserFriends(currentDb.friends);
+            setArchivedChatsSync(currentDb.archivedChats || []);
 
             // Map groups to match the uniform sidebar structure
             const mappedGroups = groupsRes.data.map(g => ({
@@ -51,7 +56,15 @@ export default function Chat() {
             }));
             
             const activeContacts = usersRes.data.filter(u => convMap[u._id] || currentDb.friends.includes(u._id));
-            const sortedContacts = [...mappedGroups, ...activeContacts].sort((a,b) => {
+            let filteredSources = [...mappedGroups, ...activeContacts];
+            
+            if (isArchiveMode) {
+                filteredSources = filteredSources.filter(c => currentDb.archivedChats?.includes(c._id));
+            } else {
+                filteredSources = filteredSources.filter(c => !currentDb.archivedChats?.includes(c._id));
+            }
+
+            const sortedContacts = filteredSources.sort((a,b) => {
                 const timeA = convMap[a._id] ? new Date(convMap[a._id]).getTime() : 0;
                 const timeB = convMap[b._id] ? new Date(convMap[b._id]).getTime() : 0;
                 return timeB - timeA;
@@ -80,11 +93,12 @@ export default function Chat() {
       socket.on('user_status_change', handlePresence);
       return () => socket.off('user_status_change', handlePresence);
     }
-  }, []);
+  }, [isArchiveMode]);
 
   // Load Messages & Socket Setup when a user is selected
   useEffect(() => {
     if (!selectedUser) return;
+    setMessages([]);
     
     // Reset unread logic for this user
     setUnreadCounts(prev => ({ ...prev, [selectedUser._id]: 0 }));
@@ -252,14 +266,40 @@ export default function Chat() {
       } catch(e) { console.error(e); }
   };
 
+  const handleArchiveToggle = async (e, id) => {
+      e.stopPropagation();
+      try {
+          const res = await api.post(`/users/archive/${id}`);
+          // Lập tức loại bỏ khỏi danh bạ hiện tại
+          setContacts(prev => prev.filter(c => c._id !== id));
+          if (selectedUser?._id === id) setSelectedUser(null);
+          setPopoverId(null);
+      } catch(err) { console.error(err); }
+  };
+
+  const handleClearChat = async (e, id) => {
+      e.stopPropagation();
+      try {
+          await api.post(`/users/clear-chat/${id}`);
+          setContacts(prev => prev.filter(c => c._id !== id));
+          if (selectedUser?._id === id) setSelectedUser(null);
+          setPopoverId(null);
+      } catch(err) { console.error(err); }
+  };
+
   const isFriend = selectedUser && !selectedUser.isGroup && currentUserFriends.includes(selectedUser._id);
 
   return (
     <div className="flex h-full bg-white dark:bg-transparent overflow-hidden">
+      {/* Invisible backdrop to close popovers */}
+      {popoverId && (
+          <div className="fixed inset-0 z-10" onClick={() => setPopoverId(null)}></div>
+      )}
+
       {/* Sidebar List */}
-      <div className="w-80 border-r dark:border-white/10 flex flex-col bg-gray-50/50 dark:bg-black/20">
+      <div className="w-80 border-r dark:border-white/10 flex flex-col bg-gray-50/50 dark:bg-black/20 z-20">
         <div className="p-4 border-b dark:border-white/10">
-            <h2 className="text-xl font-bold dark:text-white mb-4">Messages</h2>
+            <h2 className="text-xl font-bold dark:text-white mb-4">{isArchiveMode ? "Archived Chats" : "Messages"}</h2>
             <div className="relative">
                 <Search className="absolute left-3 top-2.5 text-gray-400" size={16} />
                 <input placeholder="Search inbox..." className="w-full pl-9 pr-4 py-2 text-sm bg-white dark:bg-white/5 border dark:border-white/10 rounded-xl dark:text-white outline-none focus:border-primary" />
@@ -270,7 +310,7 @@ export default function Chat() {
                 <div 
                     key={contact._id} 
                     onClick={() => setSelectedUser(contact)}
-                    className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
+                    className={`group relative flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
                 >
                     <div className="flex items-center gap-3">
                         <div className="relative">
@@ -291,8 +331,34 @@ export default function Chat() {
                             {unreadCounts[contact._id]}
                         </div>
                     )}
+
+                    {/* Hover Menu Button */}
+                    <button 
+                        onClick={(e) => { e.stopPropagation(); setPopoverId(popoverId === contact._id ? null : contact._id); }}
+                        className="opacity-0 group-hover:opacity-100 transition-opacity p-2 hover:bg-gray-200 dark:hover:bg-white/10 rounded-full text-gray-500 z-10"
+                    >
+                        <MoreVertical size={16} />
+                    </button>
+
+                    {/* Popover Bubble */}
+                    {popoverId === contact._id && (
+                        <div className="absolute right-12 top-8 w-48 bg-white dark:bg-gray-800 shadow-2xl rounded-xl border dark:border-white/10 overflow-hidden z-30" onClick={e=>e.stopPropagation()}>
+                            <button onClick={(e) => handleArchiveToggle(e, contact._id)} className="w-full text-left px-4 py-3 text-sm hover:bg-gray-100 dark:hover:bg-white/10 dark:text-white transition">
+                                {isArchiveMode ? 'Bỏ khỏi kho lưu trữ' : 'Lưu trữ đoạn chat'}
+                            </button>
+                            <button onClick={(e) => handleClearChat(e, contact._id)} className="w-full text-left px-4 py-3 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition font-bold border-t dark:border-white/10">
+                                Xóa đoạn chat
+                            </button>
+                        </div>
+                    )}
                 </div>
             ))}
+            
+            {contacts.length === 0 && (
+                <div className="p-8 text-center text-gray-400 text-sm italic">
+                    Không có cuộc trò chuyện nào để hiển thị.
+                </div>
+            )}
         </div>
       </div>
 

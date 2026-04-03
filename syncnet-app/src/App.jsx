@@ -33,6 +33,7 @@ function App() {
       <Route path="/" element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route index element={<Dashboard />} />
         <Route path="chat" element={<Chat />} />
+        <Route path="archive" element={<Chat isArchiveMode={true} />} />
         <Route path="friends" element={<Friends />} />
         <Route path="groups" element={<Groups />} />
         <Route path="settings" element={<Settings />} /> 

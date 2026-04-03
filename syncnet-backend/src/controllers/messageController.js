@@ -5,7 +5,12 @@ const Message = require('../models/Message.schema');
 // @access  Private
 const getMessages = async (req, res) => {
     try {
+        const user = await require('../models/User.schema').findById(req.user._id);
+        const clearedChat = user.clearedChats.find(c => c.targetId === req.params.userId.toString());
+        const clearedAt = clearedChat ? clearedChat.clearedAt : new Date(0);
+
         const messages = await Message.find({
+            createdAt: { $gte: clearedAt },
             $or: [
                 { senderId: req.user._id, receiverId: req.params.userId },
                 { senderId: req.params.userId, receiverId: req.user._id }
@@ -23,7 +28,14 @@ const getMessages = async (req, res) => {
 // @access  Private
 const getGroupMessages = async (req, res) => {
     try {
-        const messages = await Message.find({ groupId: req.params.groupId })
+        const user = await require('../models/User.schema').findById(req.user._id);
+        const clearedChat = user.clearedChats.find(c => c.targetId === req.params.groupId.toString());
+        const clearedAt = clearedChat ? clearedChat.clearedAt : new Date(0);
+
+        const messages = await Message.find({ 
+            groupId: req.params.groupId,
+            createdAt: { $gte: clearedAt }
+        })
             .populate('senderId', 'name avatar')
             .sort({ createdAt: 1 });
         res.json(messages);
@@ -37,6 +49,12 @@ const getGroupMessages = async (req, res) => {
 // @access  Private
 const getConversations = async (req, res) => {
     try {
+        const user = await require('../models/User.schema').findById(req.user._id);
+        const clearedMap = {};
+        user.clearedChats.forEach(c => {
+            clearedMap[c.targetId] = c.clearedAt.getTime();
+        });
+
         const messages = await Message.find({
             $or: [{senderId: req.user._id}, {receiverId: req.user._id}]
         }).sort({createdAt: -1});
@@ -47,7 +65,13 @@ const getConversations = async (req, res) => {
                 (m.senderId.toString() === req.user._id.toString() ? (m.receiverId ? m.receiverId.toString() : null) : m.senderId.toString());
             
             if (otherId && !convMap[otherId]) {
-                convMap[otherId] = m.createdAt;
+                const msgTime = new Date(m.createdAt).getTime();
+                const clearTime = clearedMap[otherId] || 0;
+                
+                // Only consider this conversation active if the latest msg is after the unhide/clear date
+                if (msgTime >= clearTime) {
+                    convMap[otherId] = m.createdAt;
+                }
             }
         });
 
