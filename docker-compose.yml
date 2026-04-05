@@ -8,7 +8,10 @@ services:
       - JWT_SECRET=super_secret_jwt_key_here_please_change_later
       - REDIS_URL=redis://redis:6379
     volumes:
+      - ./syncnet-backend:/app
+      - /app/node_modules
       - ./syncnet-backend/public/uploads:/app/public/uploads 
+    command: npm run dev
     depends_on:
       - redis
 

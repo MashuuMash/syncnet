@@ -17,9 +17,10 @@ const server = http.createServer(app);
 
 // ===== CORS CHUNG (SỬA Ở ĐÂY) =====
 const allowedOrigins = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:3000'   // phòng trường hợp test trực tiếp
+  'http://localhost:5173', 'http://127.0.0.1:5173',
+  'http://localhost:5174', 'http://127.0.0.1:5174',
+  'http://localhost:5175', 'http://127.0.0.1:5175',
+  'http://localhost:3000'
 ];
 
 app.use(cors({

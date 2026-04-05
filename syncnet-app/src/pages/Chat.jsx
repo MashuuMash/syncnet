@@ -1,17 +1,54 @@
 import { useState, useRef, useEffect } from 'react';
-import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X } from 'lucide-react';
+import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, MoreVertical, UserMinus, Info, Bell, Facebook, Smile, ChevronRight as ChevronRightIcon } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 import EmojiPicker from 'emoji-picker-react';
 import CallContainer from './call/CallContainer';
 
-export default function Chat() {
+export default function Chat({ isArchiveMode = false }) {
   const location = useLocation();
   const [contacts, setContacts] = useState([]);
   const [selectedUser, setSelectedUser] = useState(location.state?.selectedUser || null);
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
+  const [showInfoSidebar, setShowInfoSidebar] = useState(false);
+
+  const [popoverOpen, setPopoverOpen] = useState(null);
+  const [showUnfriendModal, setShowUnfriendModal] = useState(false);
+  const [unfriendConfirm, setUnfriendConfirm] = useState(null);
+  const [friends, setFriends] = useState([]);
+
+  const archiveChat = async (e, userId) => {
+    e.stopPropagation();
+    try {
+        await api.post(`/users/archive/${userId}`);
+        setContacts(prev => prev.filter(c => c._id !== userId));
+        if (selectedUser?._id === userId) setSelectedUser(null);
+    } catch(e) {}
+    setPopoverOpen(null);
+  };
+
+  const clearChatLogs = async (e, userId) => {
+    e.stopPropagation();
+    try {
+        await api.post(`/users/clear-chat/${userId}`);
+        if (selectedUser?._id === userId) setMessages([]);
+    } catch(e) {}
+    setPopoverOpen(null);
+  };
+
+  const handleUnfriend = async () => {
+    if (!unfriendConfirm) return;
+    try {
+        await api.post(`/users/unfriend/${unfriendConfirm._id}`);
+        // Không xóa khỏi contacts để giữ lịch sử, chỉ xóa khỏi danh sách bạn bè để chặn chat
+        setFriends(prev => prev.filter(f => f._id !== unfriendConfirm._id));
+        setUnfriendConfirm(null);
+    } catch(e) {}
+  };
+
+  const isFriend = !selectedUser?.isGroup ? friends.some(f => f._id === selectedUser?._id) : true;
   
   // Multimedia State
   const [previewImages, setPreviewImages] = useState([]);
@@ -72,36 +109,54 @@ export default function Chat() {
 
   return () => window.removeEventListener('incoming_call', handler);
 }, []);
-  useEffect(() => {
-    const fetchSidebar = async () => {
-        try {
-            const [usersRes, groupsRes, convRes] = await Promise.all([
-                api.get('/users/friends'),
-                api.get('/groups'),
-                api.get('/messages/conversations')
-            ]);
-            
-            const convMap = convRes.data;
 
-            // Map groups to match the uniform sidebar structure
-            const mappedGroups = groupsRes.data.map(g => ({
-                ...g,
-                isGroup: true,
-                avatar: 'https://ui-avatars.com/api/?name=Group&background=random'
-            }));
-            
-            const sortedContacts = [...mappedGroups, ...usersRes.data].sort((a,b) => {
-                const timeA = convMap[a._id] ? new Date(convMap[a._id]).getTime() : 0;
-                const timeB = convMap[b._id] ? new Date(convMap[b._id]).getTime() : 0;
-                return timeB - timeA;
-            });
+    useEffect(() => {
+        const fetchSidebar = async () => {
+            let friendsData = [];
+            try {
+                const friendsRes = await api.get('/users/friends');
+                friendsData = friendsRes.data;
+                setFriends(friendsData);
+            } catch (e) { console.error("Friends fetch failed", e); }
 
-            setContacts(sortedContacts);
-        } catch (e) {
-            console.error(e);
+            try {
+                const [partnersRes, groupsRes, convRes] = await Promise.all([
+                    api.get('/users/chat-all-partners').catch(() => ({ data: [] })),
+                    (isArchiveMode ? Promise.resolve({ data: [] }) : api.get('/groups')).catch(() => ({ data: [] })),
+                    api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} }))
+                ]);
+                
+                const convMap = convRes.data || {};
+                const partnersData = partnersRes.data || [];
+                const groupsData = groupsRes.data || [];
+
+                // Map groups
+                const mappedGroups = groupsData.map(g => ({
+                    ...g,
+                    isGroup: true,
+                    avatar: 'https://ui-avatars.com/api/?name=Group&background=random'
+                }));
+                
+                // Combine
+                const combinedUsers = [...partnersData];
+                friendsData.forEach(f => {
+                    if (!combinedUsers.find(u => u._id === f._id)) {
+                        combinedUsers.push(f);
+                    }
+                });
+
+                const sortedContacts = [...mappedGroups, ...combinedUsers].sort((a,b) => {
+                    const timeA = convMap[a._id] ? new Date(convMap[a._id]).getTime() : 0;
+                    const timeB = convMap[b._id] ? new Date(convMap[b._id]).getTime() : 0;
+                    return timeB - timeA;
+                });
+
+                setContacts(sortedContacts);
+            } catch (e) {
+                console.error("Sidebar logic error", e);
+            }
         }
-    }
-    fetchSidebar();
+        fetchSidebar();
     
     // Listen for online/offline presence globally for the sidebar
     const socket = socketService.getSocket();
@@ -877,7 +932,7 @@ const saveCallMessage = async ({
                 <div 
                     key={contact._id} 
                     onClick={() => setSelectedUser(contact)}
-                    className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
+                    className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors relative group ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
                 >
                     <div className="flex items-center gap-3">
                         <div className="relative">
@@ -886,16 +941,49 @@ const saveCallMessage = async ({
                         </div>
                         <div>
                             <h4 className="font-bold dark:text-white">{contact.name}</h4>
-                            <p className={`text-xs truncate w-32 ${unreadCounts[contact._id] ? 'font-black text-primary' : 'text-gray-500'}`}>
+                            <p className={`text-xs truncate w-24 ${unreadCounts[contact._id] ? 'font-black text-primary' : 'text-gray-500'}`}>
                                 {contact.isGroup ? 'Group Chat' : 'Direct Message'}
                             </p>
                         </div>
                     </div>
 
-                    {/* Unread Badge Logic */}
-                    {unreadCounts[contact._id] > 0 && (
-                        <div className="w-6 h-6 rounded-full bg-primary text-white text-[10px] flex items-center justify-center font-bold">
-                            {unreadCounts[contact._id]}
+                    <div className="flex items-center gap-1">
+                        {/* Unread Badge Logic */}
+                        {unreadCounts[contact._id] > 0 && (
+                            <div className="w-6 h-6 rounded-full bg-primary text-white text-[10px] flex items-center justify-center font-bold">
+                                {unreadCounts[contact._id]}
+                            </div>
+                        )}
+
+                        {/* More Button */}
+                        <button 
+                            onClick={(e) => { e.stopPropagation(); setPopoverOpen(popoverOpen === contact._id ? null : contact._id); }}
+                            className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-lg text-gray-500 transition-all"
+                        >
+                            <MoreVertical size={16} />
+                        </button>
+                    </div>
+
+                    {/* Popover Menu */}
+                    {popoverOpen === contact._id && (
+                        <div className="absolute right-4 top-10 w-48 bg-white dark:bg-[#1f1f1f] shadow-xl border dark:border-white/10 rounded-xl overflow-hidden z-20">
+                            {isArchiveMode ? (
+                                <button onClick={(e) => archiveChat(e, contact._id)} className="w-full text-left px-4 py-3 text-sm hover:bg-gray-50 dark:hover:bg-white/5 transition font-bold dark:text-white">
+                                    Bỏ lưu trữ
+                                </button>
+                            ) : (
+                                <button onClick={(e) => archiveChat(e, contact._id)} className="w-full text-left px-4 py-3 text-sm hover:bg-gray-50 dark:hover:bg-white/5 transition font-bold dark:text-white">
+                                    Lưu trữ đoạn chat
+                                </button>
+                            )}
+                            <button onClick={(e) => clearChatLogs(e, contact._id)} className="w-full text-left px-4 py-3 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition font-bold">
+                                Xóa đoạn chat
+                            </button>
+                            {!contact.isGroup && (
+                                <button onClick={(e) => { e.stopPropagation(); setUnfriendConfirm(contact); setShowUnfriendModal(true); setPopoverOpen(null); }} className="w-full text-left px-4 py-3 text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition font-bold border-t dark:border-white/10">
+                                    Hủy kết bạn
+                                </button>
+                            )}
                         </div>
                     )}
                 </div>
@@ -903,411 +991,290 @@ const saveCallMessage = async ({
         </div>
       </div>
 
-      {/* Chat Area */}
-      <div className="flex-1 flex flex-col h-full bg-white dark:bg-transparent">
-        {selectedUser ? (
-            <>
-            {/* Header */}
-            <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md">
-                <div className="flex items-center gap-3">
-                <div className="relative">
-                    <img src={selectedUser.avatar || 'https://via.placeholder.com/150'} className="w-10 h-10 rounded-full object-cover" />
-                    {!selectedUser.isGroup && selectedUser.isOnline && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border border-white"></span>}
-                </div>
-                <div>
-                    <h3 className="font-bold dark:text-white leading-tight">{selectedUser.name}</h3>
-                    <p className={`text-xs mt-0.5 ${selectedUser.isGroup ? 'text-gray-500' : (selectedUser.isOnline ? 'text-green-500' : 'text-gray-400')}`}>
-                        {selectedUser.isGroup ? 'Group members' : (selectedUser.isOnline ? 'Online' : 'Offline')}
-                    </p>
-                </div>
-                </div>
-                <div className="flex gap-2">
-                <button onClick={() => startCall(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Phone size={20} /></button>
-                <button onClick={() => startCall(true)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Video size={20} /></button>
-                </div>
-            </div>
-
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                     {messages.map((msg) => {
-                    const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
-                    const isMyMsg = senderIdStr === currentUser._id;
-                    const isRevoked = msg.isDeleted === true;
-                    const senderAvatar = typeof msg.senderId === 'object' ? msg.senderId.avatar : 'https://via.placeholder.com/150';
-                    const senderName = typeof msg.senderId === 'object' ? msg.senderId.name : 'Unknown';
-
-                    // Lấy reaction hiện tại của user này (chỉ cho phép 1 reaction)
-                    const myReaction = msg.reactions?.find(r => 
-                        r.userId.toString() === currentUser._id
-                    );
-
-                    // Sắp xếp reactions theo thời gian mới nhất
-                    const sortedReactions = [...(msg.reactions || [])].sort((a, b) => 
-                        new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-                    );
-
-                    // Hiển thị tối đa 3 emoji khác nhau
-                    const displayedEmojis = [];
-                    const seen = new Set();
-                    sortedReactions.forEach(r => {
-                        if (!seen.has(r.emoji) && displayedEmojis.length < 3) {
-                            seen.add(r.emoji);
-                            displayedEmojis.push(r);
-                        }
-                    });
-                    
-
-
-
-
-
-                    return (
-                        <div key={msg._id} className={`flex flex-col ${isMyMsg ? 'items-end' : 'items-start'} group relative`}>
-                            
-                            {!isMyMsg && selectedUser.isGroup && (
-                                <span className="text-[10px] text-gray-400 ml-10 mb-1">{senderName}</span>
-                            )}
-
-                            <div className="flex items-end gap-2 max-w-[70%]">
-                                {!isMyMsg && selectedUser.isGroup && (
-                                    <img src={senderAvatar} alt="avatar" className="w-8 h-8 rounded-full object-cover mb-1" />
-                                )}
-
-                                {/* Message Bubble */}
-                                <div className={`p-3 rounded-2xl shadow-sm relative ${
-                                    isMyMsg
-                                    ? 'bg-primary text-white rounded-tr-none'
-                                    : 'bg-gray-100 dark:bg-white/10 dark:text-white rounded-tl-none border dark:border-white/5'
-                                }`}>
-
-                                    {isRevoked ? (
-                                        <p className="italic text-gray-400">Message removed</p>
-                                    ) : (
-                                        <>
-                                            {msg.fileType === 'image' && <img src={msg.fileUrl} className="rounded-xl mb-2 max-h-64 object-contain" />}
-                                            {msg.fileType === 'video' && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
-                                            {msg.fileType === 'audio' && <audio controls src={msg.fileUrl} className="mb-2" />}
-                                            {msg.fileType === 'file' && <a href={msg.fileUrl} target="_blank" className="text-blue-500 underline">📎 {msg.fileName}</a>}
-                                            {msg.fileType === 'call' && msg.callData && (
-  <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-sm">
-    <p className="font-medium">
-      {msg.callData.direction === 'outgoing' ? 'Cuộc gọi đi' : 'Cuộc gọi đến'}
-    </p>
-    <p className="text-gray-400 mt-1">
-      {msg.callData.status === 'missed' && 'Cuộc gọi nhỡ'}
-      {msg.callData.status === 'rejected' && 'Đã từ chối'}
-      {msg.callData.status === 'ended' && 
-        `${Math.floor((msg.callData.duration || 0) / 60)} phút ${ (msg.callData.duration || 0) % 60 } giây`}
-    </p>
-  </div>
-)}
-
-{msg.content && <p>{msg.content}</p>}
-                                        </>
-                                    )}
-
-                                    <div className={`text-[10px] mt-1 flex items-center justify-end gap-1 ${isMyMsg ? 'text-blue-200' : 'text-gray-400'}`}>
-                                        {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                        {isMyMsg && !selectedUser.isGroup && <span className="font-bold uppercase tracking-wider ml-1">• {msg.status}</span>}
-                                    </div>
-                                </div>
+      {/* Chat Area Container */}
+      <div className="flex-1 flex overflow-hidden bg-white dark:bg-transparent h-full">
+        {/* Main Column (Header + Messages + Input) */}
+        <div className="flex-1 flex flex-col min-w-0 border-r dark:border-white/5 relative">
+            {selectedUser ? (
+                <>
+                    {/* Header */}
+                    <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md z-10 shrink-0">
+                        <div className="flex items-center gap-3">
+                            <div className="relative">
+                                <img src={selectedUser.avatar || 'https://via.placeholder.com/150'} className="w-10 h-10 rounded-full object-cover" />
+                                {!selectedUser.isGroup && selectedUser.isOnline && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border border-white"></span>}
                             </div>
-
-                            {/* REACTION AREA - NÚT CHÍNH (😀 hoặc emoji đã thả) */}
-                            <div className="flex items-center gap-2 mt-1 ml-2 min-h-[40px]">
-                                
-                                                                {/* Hiển thị tối đa 3 reactions - Click để xem chi tiết popup */}
-                                {displayedEmojis.length > 0 && (
-                                    <div 
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setShowReactionDetail(msg);
-                                        }}
-                                        className="flex gap-1 bg-white dark:bg-gray-800 border dark:border-white/10 rounded-full px-2 py-1 shadow-sm cursor-pointer hover:scale-[1.02] transition"
-                                    >
-                                        {displayedEmojis.map((react, idx) => {
-                                            const count = msg.reactions.filter(r => r.emoji === react.emoji).length;
-                                            return (
-                                                <div key={`${react.emoji}-${idx}`} className="flex items-center gap-1 px-2.5 py-1">
-                                                    <span className="text-xl">{react.emoji}</span>
-                                                    {count > 1 && <span className="text-xs text-gray-500 font-medium">{count}</span>}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-
-                                                                {/* Nút Reaction Chính - Click để mở Picker (đổi hoặc gỡ) */}
-                                                                {/* Nút Reaction Chính */}
-                                {!isRevoked && (
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            
-                                            if (myReaction) {
-                                                // Nếu đã có reaction của mình → mở menu "Nhấp để gỡ"
-                                                setShowRemoveMenu({ messageId: msg._id });
-                                            } else {
-                                                // Chưa có reaction → mở Emoji Picker
-                                                setShowReactionPicker(
-                                                    showReactionPicker?.messageId === msg._id ? null : { messageId: msg._id }
-                                                );
-                                            }
-                                        }}
-                                        className={`opacity-0 group-hover:opacity-100 flex items-center justify-center w-9 h-9 rounded-2xl shadow-sm border transition-all duration-200 ${
-                                            myReaction 
-                                                ? 'bg-gray-800 dark:bg-gray-700 text-2xl border-white/20' 
-                                                : 'bg-white dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 text-xl border dark:border-white/10'
-                                        }`}
-                                        title={myReaction ? "Tap to remove reaction" : "Add reaction"}
-                                    >
-                                        {myReaction ? myReaction.emoji : '😀'}
-                                    </button>
-                                )}
+                            <div>
+                                <h3 className="font-bold dark:text-white leading-tight font-black">{selectedUser.name}</h3>
+                                <p className={`text-[10px] uppercase font-bold tracking-wider mt-0.5 ${selectedUser.isGroup ? 'text-gray-500' : (selectedUser.isOnline ? 'text-green-500' : 'text-gray-400')}`}>
+                                    {selectedUser.isGroup ? 'Group members' : (selectedUser.isOnline ? 'Active Now' : 'Offline')}
+                                </p>
                             </div>
-
-                            {/* Emoji Picker */}
-                                                        {/* Emoji Picker */}
-                            {showReactionPicker?.messageId === msg._id && (
-                                <div className="absolute bottom-full left-0 z-[60] mt-1">
-                                    <EmojiPicker
-                                        onEmojiClick={(emojiData) => {
-                                            handleToggleReaction(msg._id, emojiData.emoji);
-                                        }}
-                                        width={320}
-                                        height={380}
-                                        previewConfig={{ showPreview: false }}
-                                        skinTonesDisabled
-                                        autoFocusSearch={false}
-                                    />
-                                </div>
-                            )}
-                                                        {/* Menu "Nhấp để gỡ" - Vị trí thông minh, không bị che tin nhắn */}
-                            {showRemoveMenu?.messageId === msg._id && (
-                                <div 
-                                    className={`absolute z-[80] mt-2 bg-[#1F1F1F] rounded-xl shadow-2xl py-1 w-52 border border-white/10 overflow-hidden
-                                        ${isMyMsg 
-                                            ? 'right-4 bottom-full'   // Tin nhắn bên phải
-                                            : 'left-4 bottom-full'    // Tin nhắn bên trái
-                                        }`}
-                                >
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleToggleReaction(msg._id, myReaction.emoji);
-                                            setShowRemoveMenu(null);
-                                        }}
-                                        className="w-full text-left px-5 py-3.5 text-red-400 hover:bg-white/10 flex items-center gap-3 text-sm font-medium"
-                                    >
-                                        <span className="text-lg">🗑️</span>
-                                        Remove reaction
-                                    </button>
-                                    <button
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            setShowRemoveMenu(null);
-                                        }}
-                                        className="w-full text-left px-5 py-3.5 hover:bg-white/10 text-gray-400 text-sm"
-                                    >
-                                        Cancel
-                                    </button>
-                                </div>
-                            )}
-                            {/* DELETE BUTTONS */}
-                            {!msg.isDeleted && !pendingDeletes[msg._id] && (
-                                <div className="flex gap-2 mt-1 ml-2">
-                                    {isMyMsg && (
-                                        <button onClick={() => handleDelete(msg._id, 'all')} className="text-[11px] text-red-500 opacity-70 hover:opacity-100">
-                                            Unsend
-                                        </button>
-                                    )}
-                                    <button onClick={() => handleDelete(msg._id, 'me')} className="text-[11px] text-gray-400 opacity-70 hover:opacity-100">
-                                        Delete For Me
-                                    </button>
-                                </div>
-                            )}
                         </div>
-                    );
-                })}
-                
-                {/* Typing Indicator Bubble */}
-                {partnerTyping && (
-                    <div className="flex justify-start">
-                        <div className="bg-gray-100 dark:bg-white/10 p-4 rounded-2xl rounded-tl-none border dark:border-white/5 flex gap-1 items-center">
-                            {selectedUser.name} is typing...
+                        <div className="flex gap-2">
+                            <button onClick={() => startCall(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Phone size={20} /></button>
+                            <button onClick={() => startCall(true)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Video size={20} /></button>
+                            <button onClick={() => setShowInfoSidebar(!showInfoSidebar)} className={`p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors ${showInfoSidebar ? 'bg-primary/20 text-primary' : 'text-primary'}`}><Info size={20} /></button>
                         </div>
                     </div>
-                )}
 
-                <div ref={chatEndRef} />
-            </div>
+                    {/* Messages Scroller */}
+                    <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                        {messages.map((msg) => {
+                            const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
+                            const isMyMsg = senderIdStr === currentUser._id;
+                            const isRevoked = msg.isDeleted === true;
+                            const senderAvatar = typeof msg.senderId === 'object' ? msg.senderId.avatar : 'https://via.placeholder.com/150';
+                            const senderName = typeof msg.senderId === 'object' ? msg.senderId.name : 'Unknown';
 
-                            {/* === POPUP BIỂU CẢM (HÌNH 3) === */}
-                {showReactionDetail && (
-                    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[100]" onClick={() => setShowReactionDetail(null)}>
-                        <div 
-                            onClick={e => e.stopPropagation()}
-                            className="bg-[#1F1F1F] w-full max-w-md mx-4 rounded-2xl overflow-hidden"
-                        >
-                            <div className="flex items-center justify-between px-4 py-3 border-b border-white/10">
-                                <h3 className="text-white font-semibold">Reactions</h3>
-                                <button onClick={() => setShowReactionDetail(null)} className="text-white text-2xl leading-none">×</button>
+                            const myReaction = msg.reactions?.find(r => r.userId.toString() === currentUser._id);
+                            const sortedReactions = [...(msg.reactions || [])].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+                            const displayedEmojis = [];
+                            const seen = new Set();
+                            sortedReactions.forEach(r => {
+                                if (!seen.has(r.emoji) && displayedEmojis.length < 3) {
+                                    seen.add(r.emoji);
+                                    displayedEmojis.push(r);
+                                }
+                            });
+
+                            return (
+                                <div key={msg._id} className={`flex flex-col ${isMyMsg ? 'items-end' : 'items-start'} group relative`}>
+                                    {!isMyMsg && selectedUser.isGroup && <span className="text-[10px] text-gray-400 ml-10 mb-1">{senderName}</span>}
+                                    <div className="flex items-end gap-2 max-w-[75%]">
+                                        {!isMyMsg && selectedUser.isGroup && <img src={senderAvatar} alt="avatar" className="w-8 h-8 rounded-full object-cover mb-1" />}
+                                        <div className={`p-3 rounded-2xl shadow-sm relative ${isMyMsg ? 'bg-primary text-white rounded-tr-none' : 'bg-gray-100 dark:bg-white/10 dark:text-white rounded-tl-none border dark:border-white/5'}`}>
+                                            {isRevoked ? (
+                                                <p className="italic text-gray-400 text-sm">Message removed</p>
+                                            ) : (
+                                                <>
+                                                    {msg.fileType === 'image' && <img src={msg.fileUrl} className="rounded-xl mb-2 max-h-64 object-contain" />}
+                                                    {msg.fileType === 'video' && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
+                                                    {msg.fileType === 'audio' && <audio controls src={msg.fileUrl} className="mb-2" />}
+                                                    {msg.fileType === 'file' && <a href={msg.fileUrl} target="_blank" className="text-blue-500 underline flex items-center gap-1 font-bold text-xs"><Paperclip size={14}/> {msg.fileName}</a>}
+                                                    {msg.fileType === 'call' && msg.callData && (
+                                                        <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2">
+                                                            <Phone size={14} />
+                                                            <div>
+                                                                <p>{msg.callData.direction === 'outgoing' ? 'Cuộc gọi đi' : 'Cuộc gọi đến'}</p>
+                                                                <p className="opacity-50">{msg.callData.status === 'missed' ? 'Nhỡ' : (msg.callData.status === 'rejected' ? 'Từ chối' : `${Math.floor((msg.callData.duration || 0) / 60)}p ${ (msg.callData.duration || 0) % 60 }s`)}</p>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                    {msg.content && <p className="text-sm whitespace-pre-wrap">{msg.content}</p>}
+                                                </>
+                                            )}
+                                            <div className={`text-[9px] mt-1 flex items-center justify-end gap-1 font-bold ${isMyMsg ? 'text-blue-100' : 'text-gray-400'}`}>
+                                                {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                {isMyMsg && !selectedUser.isGroup && <span className="opacity-50 uppercase">• {msg.status}</span>}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 mt-1 ml-2 min-h-[32px]">
+                                        {displayedEmojis.length > 0 && (
+                                            <div onClick={(e) => { e.stopPropagation(); setShowReactionDetail(msg); }} className="flex gap-1 bg-white dark:bg-gray-800 border dark:border-white/10 rounded-full px-1.5 py-0.5 shadow-sm cursor-pointer hover:scale-105 transition">
+                                                {displayedEmojis.map((react, idx) => {
+                                                    const count = msg.reactions.filter(r => r.emoji === react.emoji).length;
+                                                    return (
+                                                        <div key={`${react.emoji}-${idx}`} className="flex items-center gap-1">
+                                                            <span className="text-sm">{react.emoji}</span>
+                                                            {count > 1 && <span className="text-[9px] font-bold text-gray-400">{count}</span>}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                        {!isRevoked && (
+                                            <button onClick={(e) => { e.stopPropagation(); if (myReaction) setShowRemoveMenu({ messageId: msg._id }); else setShowReactionPicker(showReactionPicker?.messageId === msg._id ? null : { messageId: msg._id }); }} className={`opacity-0 group-hover:opacity-100 flex items-center justify-center w-7 h-7 rounded-xl shadow-sm border transition-all ${myReaction ? 'bg-gray-800 text-lg border-white/20' : 'bg-white dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 text-sm border dark:border-white/10'}`}>
+                                                {myReaction ? myReaction.emoji : <Smile size={16} className="text-gray-400" />}
+                                            </button>
+                                        )}
+                                        {!msg.isDeleted && !pendingDeletes[msg._id] && (
+                                            <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                {isMyMsg && <button onClick={() => handleDelete(msg._id, 'all')} className="text-[9px] text-red-500 font-black uppercase tracking-tighter hover:underline">Unsend</button>}
+                                                <button onClick={() => handleDelete(msg._id, 'me')} className="text-[9px] text-gray-400 font-black uppercase tracking-tighter hover:underline">Delete</button>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {showReactionPicker?.messageId === msg._id && (
+                                        <div className="absolute bottom-full left-0 z-[60] mb-2"><EmojiPicker onEmojiClick={(emojiData) => handleToggleReaction(msg._id, emojiData.emoji)} width={280} height={350} previewConfig={{ showPreview: false }} skinTonesDisabled /></div>
+                                    )}
+                                    {showRemoveMenu?.messageId === msg._id && (
+                                        <div className={`absolute z-[80] bottom-full mb-2 bg-[#1F1F1F] rounded-xl shadow-2xl py-1 w-44 border border-white/10 overflow-hidden ${isMyMsg ? 'right-0' : 'left-0'}`}>
+                                            <button onClick={(e) => { e.stopPropagation(); handleToggleReaction(msg._id, myReaction.emoji); setShowRemoveMenu(null); }} className="w-full text-left px-4 py-2.5 text-red-400 hover:bg-white/10 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"><Trash size={14}/> Remove reaction</button>
+                                            <button onClick={(e) => { e.stopPropagation(); setShowRemoveMenu(null); }} className="w-full text-left px-4 py-2.5 hover:bg-white/10 text-gray-400 text-[10px] font-black uppercase tracking-widest"><X size={14}/> Cancel</button>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                        {partnerTyping && (
+                            <div className="flex justify-start">
+                                <div className="bg-gray-100 dark:bg-white/10 px-4 py-3 rounded-2xl rounded-tl-none border dark:border-white/5 text-[11px] text-gray-400 italic font-medium flex items-center gap-2">
+                                    <div className="flex gap-1">
+                                        <span className="w-1 h-1 bg-gray-400 rounded-full animate-bounce"></span>
+                                        <span className="w-1 h-1 bg-gray-400 rounded-full animate-bounce delay-75"></span>
+                                        <span className="w-1 h-1 bg-gray-400 rounded-full animate-bounce delay-150"></span>
+                                    </div>
+                                    {selectedUser.name} is typing...
+                                </div>
                             </div>
+                        )}
+                        <div ref={chatEndRef} />
+                    </div>
 
-                            <div className="max-h-[420px] overflow-y-auto">
-                                {Object.entries(
-                                    showReactionDetail.reactions.reduce((acc, r) => {
-                                        if (!acc[r.emoji]) acc[r.emoji] = [];
-                                        acc[r.emoji].push(r);
-                                        return acc;
-                                    }, {})
-                                ).map(([emoji, users]) => (
-                                    <div key={emoji} className="flex items-center justify-between px-4 py-3 hover:bg-white/5 border-b border-white/10 last:border-none">
-                                        <div className="flex items-center gap-3">
-                                            <span className="text-3xl">{emoji}</span>
-                                            <span className="text-white font-medium">{users.length}</span>
-                                        </div>
-                                        <div className="text-sm text-gray-400">
-                                            {users.map(u => u.userId === currentUser._id ? 'You' : 'Others').join(', ')}
-                                        </div>
+                    {/* Input Area */}
+                    <form onSubmit={handleSendMessage} className="p-4 border-t dark:border-white/10 bg-white/50 dark:bg-black/20 flex flex-col relative z-20 shrink-0">
+                        {previewImages.length > 0 && (
+                            <div className="flex gap-2 flex-wrap mb-3">
+                                {previewImages.map((p, idx) => (
+                                    <div key={idx} className="relative group">
+                                        {p.file.type.startsWith('video') ? <video src={p.url} className="h-20 rounded-lg shadow-sm" /> : <img src={p.url} className="h-20 rounded-lg object-cover shadow-sm" />}
+                                        <button type="button" onClick={(e) => { e.stopPropagation(); URL.revokeObjectURL(p.url); setPreviewImages(prev => prev.filter((_, i) => i !== idx)); setUploadFiles(prev => prev.filter((_, i) => i !== idx)); }} className="absolute -top-1 -right-1 bg-red-500 text-white w-5 h-5 rounded-full flex items-center justify-center text-[10px] shadow-lg hover:scale-110 transition">✕</button>
                                     </div>
                                 ))}
                             </div>
-                        </div>
-                    </div>
-                )}
-            {callState === 'calling' && (
-            <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-                <div className="bg-white p-6 rounded-xl flex flex-col gap-3">
-                <h3>Calling...</h3>
-
-                <button
-                    onClick={endCall}
-                    className="bg-red-500 text-white p-2 rounded"
-                >
-                    Cancel Call
-                </button>
-                </div>
-            </div>
-            )}
-            {callState === 'in-call' && (
-  <CallContainer
-    userName={selectedUser.name}
-    isVideo={callType === 'video'}
-    localStream={localStreamRef.current}
-    //remoteStream={remoteStreamRef}
-    remoteStream={remoteStream}
-    onEndCall={endCall}
-    
-  />
-)}
-
-            {/* Input Area */}
-            <form onSubmit={handleSendMessage} className="p-4 border-t dark:border-white/10 bg-white/50 dark:bg-black/20 flex flex-col">
-                {callState === 'incoming' && (
-  <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-    <div className="bg-white p-6 rounded-xl flex flex-col gap-3">
-      <h3>Incoming Call</h3>
-
-      <button onClick={acceptCall} className="bg-green-500 text-white p-2 rounded">
-        Accept
-      </button>
-
-      <button
-        onClick={() => {
-        const socket = socketService.getSocket();
-
-        socket.emit('call:end', {
-            to: incomingCall.from,
-            rejected: true
-        });
-
-        if (!callSavedRef.current) {
-        callSavedRef.current = true;
-        saveCallMessage({
-            status: 'rejected',
-            duration: 0,
-            direction: 'incoming',
-            targetUserId: incomingCall.from
-        });
-        }
-        setCallState(null);
-        setIncomingCall(null);
-        }}
-        className="bg-red-500 text-white p-2 rounded"
-      >
-        Reject
-      </button>
-    </div>
-  </div>
-)}
-                {/* Image Preview Area */}
-                {previewImages.length > 0 && (
-                <div className="flex gap-2 flex-wrap mb-3">
-                    {previewImages.map((p, idx) => (
-                    <div key={idx} className="relative group">
-                        {p.file.type.startsWith('video') ? (
-                        <video src={p.url} className="h-24 rounded-lg" />
-                        ) : (
-                        <img src={p.url} className="h-24 rounded-lg object-cover" />
                         )}
-
-                        {/*ADD BUTTON HERE */}
-                        <button
-                            onClick={(e) => {
-                            e.stopPropagation();
-                            URL.revokeObjectURL(p.url); // tránh leak
-
-                            setPreviewImages(prev => prev.filter((_, i) => i !== idx));
-                            setUploadFiles(prev => prev.filter((_, i) => i !== idx));
-                            }}
-                            className="absolute top-0 right-0 bg-black/70 text-white text-xs px-1 rounded opacity-0 group-hover:opacity-100"
-                        >
-                            ✕
-                        </button>
-                    </div>
-                    ))}
+                        <div className="flex items-center gap-2">
+                            <label className={`p-2 rounded-full transition-colors ${isFriend ? 'cursor-pointer hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500' : 'opacity-20 cursor-not-allowed'}`}>
+                                <Paperclip size={20} />
+                                {isFriend && <input type="file" multiple hidden onChange={handleFileChange} />}
+                            </label>
+                            <button type="button" disabled={!isFriend} onClick={handleMic} className={`p-2 rounded-full transition-colors ${!isFriend ? 'opacity-20' : (isRecording ? 'bg-red-500 text-white' : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500')}`}><Mic size={20} /></button>
+                            <input 
+                                value={inputText} 
+                                onChange={handleInputChange} 
+                                onKeyDown={(e) => { if (isFriend && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSendMessage(e); } }} 
+                                disabled={!isFriend}
+                                placeholder={isFriend ? "Type a message..." : "Kết bạn để tiếp tục trò chuyện..."} 
+                                className={`flex-1 bg-gray-100 dark:bg-white/5 border-none rounded-2xl px-4 py-3 dark:text-white outline-none text-sm transition-all ${isFriend ? 'focus:ring-1 focus:ring-primary' : 'opacity-50 cursor-not-allowed'}`} 
+                            />
+                            <button type="submit" disabled={!isFriend || (!inputText.trim() && uploadFiles.length === 0)} className="p-3 bg-primary text-white rounded-full hover:scale-105 transition disabled:opacity-50 shadow-lg shadow-primary/20"><Send size={18} /></button>
+                        </div>
+                    </form>
+                </>
+            ) : (
+                <div className="flex-1 flex flex-col items-center justify-center opacity-80 dark:text-white text-center p-10 animate-in fade-in duration-1000">
+                    <div className="w-24 h-24 bg-primary/10 text-primary rounded-full flex items-center justify-center mb-8 text-5xl shadow-2xl shadow-primary/20">💭</div>
+                    <h3 className="text-3xl font-black tracking-tight mb-3 uppercase">Your Messages</h3>
+                    <p className="text-sm font-medium opacity-60 max-w-[280px] leading-relaxed">Chọn một người bạn từ danh sách bên trái để bắt đầu cuộc trò chuyện.</p>
                 </div>
-                )}
+            )}
+        </div>
+
+        {/* Right Sidebar - High Level (Pushes Header) */}
+        {selectedUser && showInfoSidebar && (
+            <div className="w-80 bg-white/30 dark:bg-black/10 backdrop-blur-3xl flex flex-col items-center p-8 animate-in slide-in-from-right duration-500 border-l dark:border-white/5 z-30">
+                <div className="relative mb-6 mt-12 bg-none">
+                    <img src={selectedUser.avatar || 'https://via.placeholder.com/150'} className="w-24 h-24 rounded-full object-cover border-4 border-primary p-0.5 shadow-xl" />
+                    {!selectedUser.isGroup && selectedUser.isOnline && <span className="absolute bottom-1.5 right-1.5 w-5 h-5 bg-green-500 rounded-full border-4 border-white dark:border-gray-900"></span>}
+                </div>
                 
-                <div className="flex items-center gap-2">
-                <label className="cursor-pointer p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-500">
-                    <Paperclip size={20} />
-                    <input type="file" multiple hidden onChange={handleFileChange} />
-                </label>
-                <button 
-                type="button" 
-                onClick={handleMic}
-                className={`p-2 rounded-full ${isRecording ? 'bg-red-500 text-white' : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500'}`}
-                >
-                <Mic size={20} />
-                </button>
-                <input 
-                    value={inputText}
-                    onChange={handleInputChange}
-                    onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                            e.preventDefault();
-                            handleSendMessage(e);
-                        }
-                    }}
-                    placeholder="Type a message..." 
-                    className="flex-1 bg-gray-100 dark:bg-white/5 border-none rounded-full px-4 py-3 dark:text-white focus:ring-1 focus:ring-primary outline-none text-sm transition-all"
-                />
-                <button type="submit" disabled={!inputText.trim() && uploadFiles.length === 0} className="p-3 bg-primary text-white rounded-full hover:scale-105 transition-transform disabled:opacity-50 disabled:hover:scale-100">
-                    <Send size={18} />
-                </button>
+                <h2 className="text-xl font-black dark:text-white mb-1 text-center leading-tight uppercase tracking-tight">{selectedUser.name}</h2>
+                <p className={`text-[10px] font-black uppercase tracking-[0.25em] mb-12 ${selectedUser.isOnline ? 'text-green-500' : 'text-gray-500'}`}>
+                    {selectedUser.isOnline ? 'Active Now' : 'Disconnected'}
+                </p>
+
+                <div className="flex-1 w-full space-y-4">
+                    {/* Placeholder for future info if needed, but currently simplified */}
+                    <div className="p-4 bg-white/5 rounded-2xl border border-white/5 opacity-50">
+                        <p className="text-[10px] font-black uppercase text-gray-500 tracking-widest text-center">No additional info</p>
+                    </div>
                 </div>
-            </form>
-            </>
-        ) : (
-            <div className="flex-1 flex flex-col items-center justify-center opacity-50 dark:text-white">
-                <div className="mb-4 opacity-50 text-primary scale-150">💭</div>
-                <h3 className="text-xl font-bold">Your Messages</h3>
-                <p className="text-sm mt-2">Select a contact or group from the left menu to start chatting.</p>
+
+                {!selectedUser.isGroup && (
+                    <button 
+                        onClick={() => { setUnfriendConfirm(selectedUser); setShowUnfriendModal(true); }}
+                        className="w-full py-5 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white rounded-2xl font-black text-xs uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-3 border border-red-500/20 shadow-lg shadow-red-500/5 hover:shadow-red-500/30 active:scale-95"
+                    >
+                        <UserMinus size={18} /> Unfriend
+                    </button>
+                )}
             </div>
         )}
       </div>
+
+      {/* Popups & Modals Rendering (Z-index high) */}
+      {showReactionDetail && (
+          <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[200] backdrop-blur-sm p-4" onClick={() => setShowReactionDetail(null)}>
+              <div onClick={e => e.stopPropagation()} className="bg-[#1F1F1F] w-full max-w-sm rounded-[32px] overflow-hidden shadow-2xl border border-white/10">
+                  <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+                      <h3 className="text-white font-black text-lg uppercase tracking-tight">Reactions</h3>
+                      <button onClick={() => setShowReactionDetail(null)} className="text-gray-400 hover:text-white text-2xl leading-none">✕</button>
+                  </div>
+                  <div className="max-h-[400px] overflow-y-auto">
+                      {Object.entries(showReactionDetail.reactions.reduce((acc, r) => { if (!acc[r.emoji]) acc[r.emoji] = []; acc[r.emoji].push(r); return acc; }, {})).map(([emoji, reqs]) => (
+                          <div key={emoji} className="flex items-center justify-between px-6 py-4 hover:bg-white/5 border-b border-white/5 last:border-none">
+                              <div className="flex items-center gap-4">
+                                  <span className="text-4xl">{emoji}</span>
+                                  <span className="text-white text-xl font-black">{reqs.length}</span>
+                              </div>
+                          </div>
+                      ))}
+                  </div>
+              </div>
+          </div>
+      )}
+
+      {showUnfriendModal && unfriendConfirm && (
+        <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#1f1f1f] rounded-[32px] w-full max-w-sm p-10 text-center shadow-2xl border dark:border-white/10 animate-in zoom-in-95 duration-300">
+                <div className="w-20 h-20 bg-red-100 dark:bg-red-500/10 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                    <UserMinus size={40} />
+                </div>
+                <h3 className="text-3xl font-black dark:text-white mb-3 tracking-tighter uppercase">Unfriend?</h3>
+                <p className="text-gray-500 dark:text-gray-400 mb-10 text-sm font-medium leading-relaxed">Bạn có chắc chắn muốn hủy kết bạn với <br/><b className="text-lg dark:text-white font-black">{unfriendConfirm.name}</b>?</p>
+                <div className="flex gap-4">
+                    <button onClick={() => { setShowUnfriendModal(false); setUnfriendConfirm(null); }} className="flex-1 px-6 py-4 bg-gray-100 hover:bg-gray-200 dark:bg-white/5 dark:hover:bg-white/10 text-gray-700 dark:text-white rounded-2xl font-black uppercase tracking-widest text-[10px] transition">Cancel</button>
+                    <button onClick={() => { handleUnfriend(); setShowUnfriendModal(false); }} className="flex-1 px-6 py-4 bg-red-500 hover:bg-red-600 text-white rounded-2xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-red-500/30 transition active:scale-95">Confirm</button>
+                </div>
+            </div>
+        </div>
+      )}
+
+      {callState === 'calling' && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-2xl flex items-center justify-center z-[250]">
+              <div className="bg-white dark:bg-[#1f1f1f] p-10 rounded-[40px] flex flex-col items-center shadow-2xl scale-110 animate-in zoom-in-95">
+                  <img src={selectedUser?.avatar} className="w-32 h-32 rounded-full object-cover mb-6 border-4 border-primary p-1 animate-pulse" />
+                  <h3 className="text-2xl font-black dark:text-white mb-8 tracking-tighter uppercase">Calling {selectedUser?.name}...</h3>
+                  <button onClick={endCall} className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"><X size={32} /></button>
+              </div>
+          </div>
+      )}
+
+      {callState === 'in-call' && (
+        <CallContainer userName={selectedUser.name} isVideo={callType === 'video'} localStream={localStreamRef.current} remoteStream={remoteStream} onEndCall={endCall} />
+      )}
+
+      {callState === 'incoming' && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-2xl flex items-center justify-center z-[250]">
+          <div className="bg-white dark:bg-[#1f1f1f] p-10 rounded-[40px] flex flex-col items-center shadow-2xl scale-110 animate-in zoom-in-95">
+            <img src={incomingCall.fromAvatar || 'https://via.placeholder.com/150'} className="w-32 h-32 rounded-full object-cover mb-6 border-4 border-green-500 p-1" />
+            <h3 className="text-2xl font-black dark:text-white mb-8 tracking-tighter uppercase">Incoming {callType} Call</h3>
+            <div className="flex gap-10">
+              <button onClick={acceptCall} className="w-16 h-16 bg-green-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"><Phone size={32} /></button>
+              <button 
+                onClick={() => { 
+                    const socket = socketService.getSocket(); 
+                    socket.emit('call:end', { to: incomingCall.from, rejected: true }); 
+                    if (!callSavedRef.current) { 
+                        callSavedRef.current = true; 
+                        saveCallMessage({ status: 'rejected', duration: 0, direction: 'incoming', targetUserId: incomingCall.from }); 
+                    } 
+                    setCallState(null); 
+                    setIncomingCall(null); 
+                }} 
+                className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"
+              >
+                <X size={32} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
+

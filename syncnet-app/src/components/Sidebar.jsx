@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Users, MessageSquare, Settings, LayoutDashboard, Moon, Sun, Circle, MessageCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Users, MessageSquare, Settings, LayoutDashboard, Moon, Sun, Circle, MessageCircle, ChevronLeft, ChevronRight, Archive } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 const SidebarItem = ({ to, icon: Icon, label, isCollapsed }) => {
@@ -51,6 +51,7 @@ export default function Sidebar({ isDark, toggleTheme }) {
       <nav className="flex-1 space-y-1">
         <SidebarItem to="/" icon={LayoutDashboard} label="Dashboard" isCollapsed={isCollapsed} />
         <SidebarItem to="/chat" icon={MessageCircle} label="Messages" isCollapsed={isCollapsed} />
+        <SidebarItem to="/archive" icon={Archive} label="Archive" isCollapsed={isCollapsed} />
         <SidebarItem to="/friends" icon={Users} label="Friends" isCollapsed={isCollapsed} />
         <SidebarItem to="/groups" icon={MessageSquare} label="Groups" isCollapsed={isCollapsed} />
         <SidebarItem to="/settings" icon={Settings} label="Settings" isCollapsed={isCollapsed} />

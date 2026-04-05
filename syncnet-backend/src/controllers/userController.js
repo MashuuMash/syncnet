@@ -109,11 +109,81 @@ const getFriends = async (req, res) => {
     }
 };
 
+const clearChat = async (req, res) => {
+    try {
+        const { id } = req.params;
+        await User.findByIdAndUpdate(req.user._id, {
+            $pull: { clearedChats: { targetId: id } }
+        });
+        await User.findByIdAndUpdate(req.user._id, {
+            $push: { clearedChats: { targetId: id, clearedAt: Date.now() } }
+        });
+        res.json({ message: "Chat cleared successfully" });
+    } catch(e) {
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+const archiveChat = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const user = await User.findById(req.user._id);
+
+        const isArchived = user.archivedChats.includes(id);
+
+        if (isArchived) {
+            await User.findByIdAndUpdate(req.user._id, { $pull: { archivedChats: id } });
+        } else {
+            await User.findByIdAndUpdate(req.user._id, { $addToSet: { archivedChats: id } });
+        }
+
+        res.json({ message: isArchived ? "Unarchived" : "Archived" });
+    } catch (e) {
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+const unfriend = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const myId = req.user._id;
+
+        await User.findByIdAndUpdate(myId, { $pull: { friends: id } });
+        await User.findByIdAndUpdate(id, { $pull: { friends: myId } });
+
+        res.json({ message: "Unfriended successfully" });
+    } catch (e) {
+        res.status(500).json({ message: "Server error" });
+    }
+};
+
+const getChatPartners = async (req, res) => {
+    try {
+        const myId = req.user._id;
+        const Message = require('../models/Message.schema');
+        
+        const partnersSent = await Message.distinct('receiverId', { senderId: myId, receiverId: { $ne: null } });
+        const partnersReceived = await Message.distinct('senderId', { receiverId: myId });
+
+        const allPartnerIds = [...new Set([...partnersSent.map(id => id.toString()), ...partnersReceived.map(id => id.toString())])].filter(id => id !== myId.toString());
+
+        const partners = await User.find({ _id: { $in: allPartnerIds } }).select('-password');
+        res.json(partners);
+    } catch (e) {
+        console.error(e);
+        res.status(500).json({ message: "Server error fetching partners" });
+    }
+};
+
 module.exports = {
     getUsers,
     getMe,
     getFriends,
     sendFriendRequest,
     acceptFriendRequest,
-    rejectFriendRequest
+    rejectFriendRequest,
+    clearChat,
+    archiveChat,
+    unfriend,
+    getChatPartners
 };

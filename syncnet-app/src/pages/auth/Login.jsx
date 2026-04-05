@@ -24,7 +24,7 @@ const Login = () => {
       localStorage.setItem("user", JSON.stringify(response.data));
       
       // Khởi tạo connection Real-time
-      socketService.connect();
+      socketService.getSocket();
 
       navigate("/"); // Chuyển hướng về Dashboard sau khi đăng nhập
     } catch (err) {

@@ -8,11 +8,15 @@ const getMessages = async (req, res) => {
         const userId = new mongoose.Types.ObjectId(req.user._id);
         const otherUserId = new mongoose.Types.ObjectId(req.params.userId);
 
+        const clearedEntry = req.user?.clearedChats?.find(c => c.targetId === req.params.userId);
+        const clearedAt = clearedEntry ? clearedEntry.clearedAt : new Date(0);
+
         const messages = await Message.find({
             $or: [
                 { senderId: userId, receiverId: otherUserId },
                 { senderId: otherUserId, receiverId: userId }
             ],
+            createdAt: { $gte: clearedAt },
             // Fix chắc chắn: loại bỏ tin nhắn mà user này đã delete for me
             deletedFor: { 
                 $not: { $elemMatch: { $eq: userId } } 
@@ -32,8 +36,12 @@ const getGroupMessages = async (req, res) => {
         const userId = new mongoose.Types.ObjectId(req.user._id);
         const groupId = new mongoose.Types.ObjectId(req.params.groupId); // convert để an toàn
 
+        const clearedEntry = req.user?.clearedChats?.find(c => c.targetId === req.params.groupId);
+        const clearedAt = clearedEntry ? clearedEntry.clearedAt : new Date(0);
+
         const messages = await Message.find({
             groupId,
+            createdAt: { $gte: clearedAt },
             deletedFor: { 
                 $not: { $elemMatch: { $eq: userId } } 
             }
@@ -64,6 +72,12 @@ const getConversations = async (req, res) => {
             }
         }).sort({ createdAt: -1 });
 
+        const clearedMap = {};
+        if (req.user?.clearedChats) {
+            req.user.clearedChats.forEach(c => clearedMap[c.targetId] = c.clearedAt);
+        }
+
+        const archivedIds = req.user.archivedChats || [];
         const map = {};
         messages.forEach(m => {
             const otherId = m.groupId
@@ -72,7 +86,11 @@ const getConversations = async (req, res) => {
                     ? m.receiverId?.toString()
                     : m.senderId?.toString());
 
-            if (!otherId) return;
+            if (!otherId || archivedIds.includes(otherId.toString())) return;
+
+            const clearedAt = clearedMap[otherId] || new Date(0);
+            if (new Date(m.createdAt) < new Date(clearedAt)) return;
+
             if (!map[otherId]) {
                 map[otherId] = m.createdAt;
             }
@@ -84,6 +102,43 @@ const getConversations = async (req, res) => {
         res.status(500).json({ message: 'Error conversations' });
     }
 };
+
+const getArchivedConversations = async (req, res) => {
+    try {
+        const userId = new mongoose.Types.ObjectId(req.user._id);
+        const archivedIds = req.user.archivedChats || [];
+
+        if (archivedIds.length === 0) return res.json({});
+
+        const messages = await Message.find({
+            $or: [
+                { senderId: userId, receiverId: { $in: archivedIds } },
+                { receiverId: userId, senderId: { $in: archivedIds } },
+                { groupId: { $in: archivedIds } }
+            ]
+        }).sort({ createdAt: -1 });
+
+        const map = {};
+        messages.forEach(m => {
+            const otherId = m.groupId
+                ? m.groupId.toString()
+                : (m.senderId.toString() === userId.toString()
+                    ? m.receiverId?.toString()
+                    : m.senderId?.toString());
+
+            if (!otherId || !archivedIds.includes(otherId)) return;
+
+            if (!map[otherId]) {
+                map[otherId] = m.createdAt;
+            }
+        });
+
+        res.json(map);
+    } catch (e) {
+        res.status(500).json({ message: 'Error archived conversations' });
+    }
+};
+
 // SEND MESSAGE
 const sendMessage = async (req, res) => {
     try {
@@ -93,17 +148,25 @@ const sendMessage = async (req, res) => {
             return res.status(400).json({ message: 'Missing target' });
         }
 
+        // BIỆN PHÁP BẢO VỆ: Chỉ cho phép chat 1-1 nếu là bạn bè
+        if (receiverId) {
+            const User = require('../models/User.schema');
+            const currentUser = await User.findById(req.user._id);
+            if (!currentUser.friends.includes(receiverId)) {
+                return res.status(403).json({ message: "You are no longer friends. Message blocked." });
+            }
+        }
+
         if (!content && !fileUrl && !req.body.callData) {
             return res.status(400).json({ message: 'Empty message' });
-            }
+        }
 
-            if (req.body.callData) {
+        if (req.body.callData) {
             const { type, status, duration, direction } = req.body.callData;
-
             if (!type || !status || duration === undefined || !direction) {
                 return res.status(400).json({ message: 'Invalid callData' });
             }
-            }
+        }
 
         let message = await Message.create({
             senderId: req.user._id,
@@ -197,7 +260,7 @@ const deleteForEveryone = async (req, res) => {
         await message.save();
         const room = message.groupId
         ? message.groupId.toString()
-        : [message.senderId.toString(), message.receiverId.toString()];
+        : [message.senderId.toString(), message.receiverId?.toString()].filter(Boolean);
 
         const payload = {
             messageId,
@@ -280,6 +343,7 @@ module.exports = {
     getGroupMessages,
     sendMessage,
     getConversations,
+    getArchivedConversations,
     deleteForMe,
     deleteForEveryone,
     toggleReaction

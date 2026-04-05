@@ -4,6 +4,7 @@ const {
   getGroupMessages, 
   sendMessage, 
   getConversations,
+  getArchivedConversations,
   deleteForMe,
   deleteForEveryone,
   toggleReaction
@@ -14,6 +15,7 @@ const { protect } = require('../middleware/authMiddleware');
 const router = express.Router();
 
 router.route('/').post(protect, sendMessage);
+router.get('/archived-conversations', protect, getArchivedConversations);
 router.route('/conversations').get(protect, getConversations);
 router.route('/group/:groupId').get(protect, getGroupMessages);
 router.route('/:userId').get(protect, getMessages);

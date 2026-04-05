@@ -1,15 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Search, MoreVertical, MessageSquare, UserPlus, Check, X, Users as UsersIcon, Inbox } from 'lucide-react';
+import { Search, MoreVertical, MessageSquare, UserPlus, Check, X, Users as UsersIcon, Inbox, Clock, UserMinus, Send } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 
 export default function Friends() {
-  const [activeTab, setActiveTab] = useState('EXPLORE');
+  const [activeTab, setActiveTab] = useState('FRIENDS');
   const [users, setUsers] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [search, setSearch] = useState('');
-  const [sentRequests, setSentRequests] = useState([]); // ✅ NEW
+  const [showUnfriendModal, setShowUnfriendModal] = useState(false);
+  const [unfriendConfirm, setUnfriendConfirm] = useState(null);
   const navigate = useNavigate();
 
   const fetchUsers = async () => {
@@ -50,26 +51,51 @@ export default function Friends() {
 
   const handleChat = (user) => navigate('/chat', { state: { selectedUser: user } });
 
-  // ✅ FIX CHÍNH
   const handleAction = async (action, id) => {
     try {
       await api.post(`/users/${action}/${id}`);
-
-      if (action === 'friend-request') {
-        setSentRequests(prev => [...prev, id]);
-      }
-
       fetchUsers();
     } catch (e) {
       console.error(e);
     }
   }
 
+  const handleUnfriend = async () => {
+    if (!unfriendConfirm) return;
+    try {
+        await api.post(`/users/unfriend/${unfriendConfirm._id}`);
+        fetchUsers();
+        setUnfriendConfirm(null);
+        setShowUnfriendModal(false);
+    } catch(e) {}
+  };
+
   if (!currentUser) return null;
 
-  const displayUsers = activeTab === 'EXPLORE'
-    ? users.filter(u => !currentUser.friendRequests.includes(u._id))
-    : users.filter(u => currentUser.friendRequests.includes(u._id));
+  // LOGIC PHÂN LOẠI
+  const isPending = (uId) => users.find(u => u._id === uId && u.friendRequests?.includes(currentUser._id));
+  
+  // Tab display logic
+  let displayUsers = [];
+  let viewTitle = "";
+
+  if (search.length > 0) {
+      displayUsers = users;
+      viewTitle = "Search Results (Explore Network)";
+  } else {
+      if (activeTab === 'FRIENDS') {
+          displayUsers = users.filter(u => currentUser.friends.includes(u._id));
+          viewTitle = "Your Friends";
+      } else if (activeTab === 'REQUESTS') {
+          displayUsers = users.filter(u => currentUser.friendRequests.includes(u._id));
+          viewTitle = "Friend Requests";
+      } else if (activeTab === 'PENDING') {
+          // Những người mà MÌNH đã gửi lời mời (họ có ID của mình trong friendRequests)
+          // Do API /users trả về toàn bộ, ta lọc những người có mình trong friendRequests
+          displayUsers = users.filter(u => u.friendRequests?.includes(currentUser._id));
+          viewTitle = "Pending Requests Sent";
+      }
+  }
 
   return (
     <div className="p-8 max-w-5xl mx-auto w-full h-full flex flex-col">
@@ -78,89 +104,146 @@ export default function Friends() {
           <h2 className="text-3xl font-black dark:text-white flex items-center gap-3"><UsersIcon /> People</h2>
           <p className="text-gray-500 mt-2">Connect and add friends securely to your network</p>
         </div>
-        <div className="relative w-72">
+        <div className="relative w-80">
           <Search className="absolute left-3 top-2.5 text-gray-400" size={18} />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search users by name or email..."
+            placeholder="Search all users..."
             className="w-full pl-10 pr-4 py-2 bg-white dark:bg-white/5 border dark:border-white/10 rounded-full dark:text-white outline-none focus:border-primary shadow-sm"
           />
         </div>
       </div>
 
-      <div className="flex gap-4 mb-6 border-b dark:border-white/10 pb-2">
-        <button
-          onClick={() => setActiveTab('EXPLORE')}
-          className={`pb-2 px-4 font-bold border-b-2 ${activeTab === 'EXPLORE' ? 'border-primary text-primary' : 'text-gray-400'}`}
-        >
-          Explore Network
-        </button>
-        <button
-          onClick={() => setActiveTab('REQUESTS')}
-          className={`pb-2 px-4 font-bold border-b-2 ${activeTab === 'REQUESTS' ? 'border-primary text-primary' : 'text-gray-400'}`}
-        >
-          Friend Requests
-          {currentUser.friendRequests.length > 0 && (
-            <span className="ml-2 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">
-              {currentUser.friendRequests.length}
-            </span>
-          )}
-        </button>
-      </div>
+      {search.length === 0 && (
+        <div className="flex gap-4 mb-6 border-b dark:border-white/10 pb-2">
+            {[
+                { id: 'FRIENDS', label: 'Friends', icon: UsersIcon },
+                { id: 'REQUESTS', label: 'Incoming', icon: Inbox, badge: currentUser.friendRequests.length },
+                { id: 'PENDING', label: 'Pending', icon: Clock }
+            ].map(tab => (
+                <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`pb-2 px-4 font-bold border-b-2 flex items-center gap-2 transition-all ${activeTab === tab.id ? 'border-primary text-primary' : 'text-gray-400 border-transparent hover:text-gray-600'}`}
+                >
+                    <tab.icon size={18} />
+                    {tab.label}
+                    {tab.badge > 0 && (
+                        <span className="ml-1 bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-full">
+                            {tab.badge}
+                        </span>
+                    )}
+                </button>
+            ))}
+        </div>
+      )}
+
+      <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-4">{viewTitle}</h3>
 
       <div className="flex-1 overflow-y-auto pr-2">
         <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
-          {displayUsers.map(u => {
+          {displayUsers.length > 0 ? displayUsers.map(u => {
             const isFriend = currentUser.friends.includes(u._id);
+            const hasSentMeRequest = currentUser.friendRequests.includes(u._id);
+            const iSentThemRequest = u.friendRequests?.includes(currentUser._id);
 
             return (
-              <div key={u._id} className="p-4 bg-white dark:bg-white/5 rounded-2xl border flex justify-between items-center">
+              <div key={u._id} className="p-5 bg-white dark:bg-white/5 rounded-3xl border dark:border-white/5 flex justify-between items-center group hover:shadow-xl transition-all duration-300">
                 <div className="flex items-center gap-4">
-                  <img src={u.avatar} className="w-14 h-14 rounded-full" />
+                  <div className="relative">
+                    <img src={u.avatar} className="w-16 h-16 rounded-full object-cover border-2 border-primary/20" />
+                    {u.isOnline && <span className="absolute bottom-0 right-0 w-4 h-4 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
+                  </div>
                   <div>
-                    <h4 className="font-bold dark:text-white">{u.name}</h4>
-                    <p className={`text-xs ${u.isOnline ? 'text-green-500' : 'text-gray-500'}`}>
-                      {u.isOnline ? 'Active Now' : 'Offline'}
-                    </p>
+                    <h4 className="font-bold text-lg dark:text-white">{u.name}</h4>
+                    <p className="text-xs text-gray-500">{u.email}</p>
                   </div>
                 </div>
 
                 <div className="flex gap-2">
-                  {activeTab === 'EXPLORE' && (
-                    <>
-                      {isFriend ? (
-                        <button onClick={() => handleChat(u)} className="px-4 py-2 bg-primary text-white rounded-xl">
-                          Message
-                        </button>
-                      ) : sentRequests.includes(u._id) ? (
-                        <span className="px-4 py-2 text-xs text-gray-400 font-bold">
-                          Request Sent
-                        </span>
-                      ) : (
-                        <button onClick={() => handleAction('friend-request', u._id)} className="p-3 bg-gray-100 rounded-xl">
-                          <UserPlus size={18} />
-                        </button>
-                      )}
-                    </>
-                  )}
+                  {search.length > 0 ? (
+                      // CHẾ ĐỘ SEARCH (EXPLORE)
+                      <>
+                        {isFriend ? (
+                            <button onClick={() => handleChat(u)} className="px-4 py-2 bg-primary text-white rounded-2xl font-bold flex items-center gap-2">
+                                <MessageSquare size={16} /> Chat
+                            </button>
+                        ) : hasSentMeRequest ? (
+                            <span className="text-xs font-bold text-orange-500 bg-orange-500/10 px-3 py-2 rounded-xl">Chờ bạn đồng ý</span>
+                        ) : iSentThemRequest ? (
+                            <button onClick={() => handleAction('friend-request', u._id)} className="px-4 py-2 bg-gray-100 dark:bg-white/5 text-gray-500 rounded-2xl font-bold">
+                                Đã gửi
+                            </button>
+                        ) : (
+                            <button onClick={() => handleAction('friend-request', u._id)} className="px-4 py-2 bg-primary text-white rounded-2xl font-bold flex items-center gap-2">
+                                <UserPlus size={16} /> Kết bạn
+                            </button>
+                        )}
+                      </>
+                  ) : (
+                      // CHẾ ĐỘ TAB
+                      <>
+                        {activeTab === 'FRIENDS' && (
+                            <div className="flex items-center gap-1">
+                                <button onClick={() => handleChat(u)} className="p-3 bg-primary text-white rounded-2xl">
+                                    <MessageSquare size={20} />
+                                </button>
+                                <button 
+                                    onClick={() => { setUnfriendConfirm(u); setShowUnfriendModal(true); }}
+                                    className="p-3 bg-red-100 dark:bg-red-500/10 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
+                                >
+                                    <UserMinus size={20} />
+                                </button>
+                            </div>
+                        )}
 
-                  {activeTab === 'REQUESTS' && (
-                    <>
-                      <button onClick={() => handleAction('friend-accept', u._id)} className="p-2 bg-green-500 text-white rounded-xl">
-                        <Check size={18} />
-                      </button>
-                      <button onClick={() => handleAction('friend-reject', u._id)} className="p-2 bg-red-500 text-white rounded-xl">
-                        <X size={18} />
-                      </button>
-                    </>
+                        {activeTab === 'REQUESTS' && (
+                            <div className="flex gap-2">
+                                <button onClick={() => handleAction('friend-accept', u._id)} className="p-3 bg-green-500 text-white rounded-2xl flex items-center gap-2 font-bold px-4">
+                                    <Check size={20} /> Đồng ý
+                                </button>
+                                <button onClick={() => handleAction('friend-reject', u._id)} className="p-3 bg-gray-100 dark:bg-white/5 text-gray-500 rounded-2xl">
+                                    <X size={20} />
+                                </button>
+                            </div>
+                        )}
+
+                        {activeTab === 'PENDING' && (
+                            <button onClick={() => handleAction('friend-request', u._id)} className="px-4 py-2 bg-gray-100 dark:bg-white/5 text-gray-500 rounded-2xl font-bold flex items-center gap-2">
+                                <X size={16} /> Hủy yêu cầu
+                            </button>
+                        )}
+                      </>
                   )}
                 </div>
               </div>
             )
-          })}
+          }) : (
+              <div className="flex flex-col items-center justify-center p-20 opacity-30 text-center">
+                  <Inbox size={64} className="mb-4" />
+                  <p className="font-bold">No users found in this section</p>
+              </div>
+          )}
         </div>
       </div>
+
+      {/* Unfriend Modal */}
+      {showUnfriendModal && unfriendConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-[#1f1f1f] rounded-3xl w-full max-w-sm p-8 text-center shadow-2xl">
+                <div className="w-16 h-16 bg-red-100 dark:bg-red-500/20 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <UserMinus size={32} />
+                </div>
+                <h3 className="text-2xl font-black dark:text-white mb-2">Hủy kết bạn</h3>
+                <p className="text-gray-500 dark:text-gray-400 mb-8 text-sm">Bạn có chắc chắn muốn hủy kết bạn với <b>{unfriendConfirm.name}</b>?</p>
+                <div className="flex gap-3">
+                    <button onClick={() => { setShowUnfriendModal(false); setUnfriendConfirm(null); }} className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 dark:bg-white/5 dark:hover:bg-white/10 text-gray-700 dark:text-white rounded-xl font-bold transition">Hủy</button>
+                    <button onClick={() => { handleUnfriend(); }} className="flex-1 px-4 py-3 bg-red-500 hover:bg-red-600 text-white rounded-xl font-bold transition">Đồng ý</button>
+                </div>
+            </div>
+        </div>
+      )}
     </div>
   );
 }
