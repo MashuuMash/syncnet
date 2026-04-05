@@ -92,7 +92,15 @@ const getConversations = async (req, res) => {
             if (new Date(m.createdAt) < new Date(clearedAt)) return;
 
             if (!map[otherId]) {
-                map[otherId] = m.createdAt;
+                const isMe = m.senderId.toString() === userId.toString();
+                let contentText = m.isDeleted ? "Tin nhắn đã bị xóa" : (m.fileUrl ? "[Tệp đính kèm]" : m.content || "");
+                if (contentText.length > 30) contentText = contentText.substring(0, 30) + "...";
+                
+                map[otherId] = {
+                    time: m.createdAt,
+                    lastMessage: (isMe ? "Bạn: " : "") + contentText,
+                    senderId: m.senderId.toString()
+                };
             }
         });
 
@@ -129,7 +137,15 @@ const getArchivedConversations = async (req, res) => {
             if (!otherId || !archivedIds.includes(otherId)) return;
 
             if (!map[otherId]) {
-                map[otherId] = m.createdAt;
+                const isMe = m.senderId.toString() === userId.toString();
+                let contentText = m.isDeleted ? "Tin nhắn đã bị xóa" : (m.fileUrl ? "[Tệp đính kèm]" : (m.content || ""));
+                if (contentText.length > 30) contentText = contentText.substring(0, 30) + "...";
+
+                map[otherId] = {
+                    time: m.createdAt,
+                    lastMessage: (isMe ? "Bạn: " : "") + contentText,
+                    senderId: m.senderId.toString()
+                };
             }
         });
 
