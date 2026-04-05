@@ -212,13 +212,30 @@ export default function Chat({ isArchiveMode = false }) {
                 return isArchiveMode ? isArchived : !isArchived;
             });
 
-            const sortedContacts = filteredContacts.sort((a,b) => {
-                const timeA = convMap[a._id] ? new Date(convMap[a._id].time).getTime() : 0;
-                const timeB = convMap[b._id] ? new Date(convMap[b._id].time).getTime() : 0;
-                return timeB - timeA;
+            // Map index bạn bè: index cao hơn = kết bạn gần đây hơn → ưu tiên cao hơn
+            const friendIndexMap = {};
+            friendsData.forEach((f, idx) => { friendIndexMap[f._id] = idx; });
+            const now = Date.now();
+
+            const sortedContacts = filteredContacts.sort((a, b) => {
+                const hasConvA = !!convMap[a._id];
+                const hasConvB = !!convMap[b._id];
+
+                // Cả hai đều có tin nhắn → sắp xếp theo thời gian mới nhất
+                if (hasConvA && hasConvB) {
+                    return new Date(convMap[b._id].time).getTime() - new Date(convMap[a._id].time).getTime();
+                }
+                // Chỉ A có tin nhắn → A lên trước
+                if (hasConvA) return -1;
+                // Chỉ B có tin nhắn → B lên trước
+                if (hasConvB) return 1;
+                // Cả hai chưa nhắn tin → bạn được kết sau (index cao hơn) lên trước
+                const idxA = friendIndexMap[a._id] ?? -1;
+                const idxB = friendIndexMap[b._id] ?? -1;
+                return idxB - idxA;
             }).map(c => ({
                 ...c,
-                lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : 'Direct Message'),
+                lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : 'Nhắn tin ngay'),
                 lastTime: convMap[c._id]?.time ? formatTime(convMap[c._id].time) : ''
             }));
 

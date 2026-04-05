@@ -60,12 +60,17 @@ const getGroupMessages = async (req, res) => {
 const getConversations = async (req, res) => {
     try {
         const userId = new mongoose.Types.ObjectId(req.user._id);
+        const Group = require('../models/Group.schema');
+
+        // Lấy danh sách nhóm mà user là thành viên
+        const userGroups = await Group.find({ members: userId }).select('_id');
+        const groupIds = userGroups.map(g => g._id);
 
         const messages = await Message.find({
             $or: [
                 { senderId: userId },
                 { receiverId: userId },
-                { groupId: { $exists: true } }
+                { groupId: { $in: groupIds } }
             ],
             deletedFor: { 
                 $not: { $elemMatch: { $eq: userId } } 
