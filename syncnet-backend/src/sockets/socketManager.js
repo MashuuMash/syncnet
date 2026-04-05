@@ -28,8 +28,11 @@ const handleSockets = (io) => {
         await User.findByIdAndUpdate(userId, { isOnline: true });
         
         // Broadcast presence
-        socket.broadcast.emit('user_status_change', { userId, isOnline: true });
-
+        io.emit('user_status_change', { userId, isOnline: true });
+        // Trong io.on('connection')
+        socket.on('toggle_reaction', ({ messageId, emoji }) => {
+            // Có thể xử lý thêm nếu cần
+        });
         // Join personal room for 1-1 targeted messages
         socket.join(userId.toString());
 
@@ -66,7 +69,51 @@ const handleSockets = (io) => {
         socket.on('disconnect', async () => {
             console.log(`User disconnected: ${userId} (Socket: ${socket.id})`);
             await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: Date.now() });
-            socket.broadcast.emit('user_status_change', { userId, isOnline: false });
+            io.emit('user_status_change', { userId, isOnline: false });
+        });
+        socket.on('send_message', (msg) => {
+    const senderId = socket.user._id.toString();
+
+    if (msg.groupId) {
+        // group chat
+        socket.to(msg.groupId.toString()).emit('receive_message', msg);
+    } else {
+        // private chat
+        const receiverId = msg.receiverId.toString();
+
+        socket.to(receiverId).emit('receive_message', msg);
+    }
+        });
+
+
+        // ===== CALL SIGNALING =====
+
+// Caller gửi offer
+        socket.on('call:offer', ({ to, offer, isVideo }) => {
+            socket.to(to).emit('call:incoming', {
+                from: socket.user._id,
+                offer,
+                isVideo
+            });
+        });
+
+        // Receiver accept → gửi answer
+        socket.on('call:answer', ({ to, answer }) => {
+            socket.to(to).emit('call:answer', {
+                answer
+            });
+        });
+
+        // ICE candidate
+        socket.on('call:ice', ({ to, candidate }) => {
+            socket.to(to).emit('call:ice', {
+                candidate
+            });
+        });
+
+        // End call
+        socket.on('call:end', ({ to, rejected }) => {
+            socket.to(to).emit('call:end', { rejected });
         });
     });
 };

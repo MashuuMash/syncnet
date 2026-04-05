@@ -2,57 +2,97 @@ require('dotenv').config();
 const express = require('express');
 const http = require('http');
 const cors = require('cors');
+const path = require('path');
+
 const { Server } = require('socket.io');
+const { createAdapter } = require('@socket.io/redis-adapter');
+const { createClient } = require('redis');
+
 const connectDB = require('./src/config/db');
 
-// Connect Database
 connectDB();
 
 const app = express();
 const server = http.createServer(app);
 
-// Init Middleware
+// ===== CORS CHUNG (SỬA Ở ĐÂY) =====
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000'   // phòng trường hợp test trực tiếp
+];
+
 app.use(cors({
-    origin: '*', // We will restrict this in production
-    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  origin: allowedOrigins,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  credentials: true,
+  allowedHeaders: ['Content-Type', 'Authorization']
 }));
-app.use(express.json());
 
-// Initialize Socket.io
+app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+// ===== SOCKET.IO với CORS đồng bộ =====
 const io = new Server(server, {
-    cors: {
-        origin: '*', // Allow all origins for dev
-        methods: ["GET", "POST"]
-    }
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+    credentials: true
+  },
+  transports: ['websocket', 'polling']   // thêm polling để fallback
 });
 
-// Inject io into Express request for controllers to use
+// ===== REDIS SETUP =====
+const pubClient = createClient({
+  url: process.env.REDIS_URL || "redis://localhost:6379"
+});
+
+const subClient = pubClient.duplicate();
+
+async function initRedis() {
+  try {
+    await pubClient.connect();
+    await subClient.connect();
+
+    io.adapter(createAdapter(pubClient, subClient));
+    console.log("Redis Adapter Connected");
+  } catch (err) {
+    console.error("Redis connection failed:", err);
+    process.exit(1);
+  }
+}
+
+// ===== INJECT IO =====
 app.use((req, res, next) => {
-    req.io = io;
-    next();
+  req.io = io;
+  next();
 });
 
-// Serve static files (Uploaded images)
-const path = require('path');
-app.use('/uploads', express.static(path.join(__dirname, 'public/uploads')));
+// ===== STATIC FILES =====
+app.use('/uploads', express.static(path.resolve(__dirname, 'public/uploads')));
 
-// Define Routes
+// ===== ROUTES =====
 app.use('/api/auth', require('./src/routes/authRoutes'));
 app.use('/api/users', require('./src/routes/userRoutes'));
 app.use('/api/messages', require('./src/routes/messageRoutes'));
 app.use('/api/upload', require('./src/routes/uploadRoutes'));
 app.use('/api/groups', require('./src/routes/groupRoutes'));
 
-// Basic route to check if server is running
 app.get('/', (req, res) => {
-    res.send('SyncNet API is running...');
+  res.send('SyncNet API is running...');
 });
 
-// Socket.io connection handling
-require('./src/sockets/socketManager')(io);
+// ===== START SERVER =====
+async function startServer() {
+  await initRedis();
 
-const PORT = process.env.PORT || 5000;
+  require('./src/sockets/socketManager')(io);
 
-server.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`);
-});
+  const PORT = process.env.PORT || 5000;
+
+  server.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+startServer();

@@ -1,133 +1,286 @@
 const Message = require('../models/Message.schema');
+const mongoose = require('mongoose');
+// GET 1-1
 
-// @desc    Get messages between logged in user and target user
-// @route   GET /api/messages/:userId
-// @access  Private
+// GET 1-1
 const getMessages = async (req, res) => {
     try {
-        const user = await require('../models/User.schema').findById(req.user._id);
-        const clearedChat = user.clearedChats.find(c => c.targetId === req.params.userId.toString());
-        const clearedAt = clearedChat ? clearedChat.clearedAt : new Date(0);
+        const userId = new mongoose.Types.ObjectId(req.user._id);
+        const otherUserId = new mongoose.Types.ObjectId(req.params.userId);
 
         const messages = await Message.find({
-            createdAt: { $gte: clearedAt },
             $or: [
-                { senderId: req.user._id, receiverId: req.params.userId },
-                { senderId: req.params.userId, receiverId: req.user._id }
-            ]
+                { senderId: userId, receiverId: otherUserId },
+                { senderId: otherUserId, receiverId: userId }
+            ],
+            // Fix chắc chắn: loại bỏ tin nhắn mà user này đã delete for me
+            deletedFor: { 
+                $not: { $elemMatch: { $eq: userId } } 
+            }
         }).sort({ createdAt: 1 });
-        
+
         res.json(messages);
-    } catch (error) {
+    } catch (err) {
+        console.error("getMessages error:", err);
         res.status(500).json({ message: 'Server error fetching messages' });
     }
 };
 
-// @desc    Get messages for a specific group
-// @route   GET /api/messages/group/:groupId
-// @access  Private
+// GET GROUP
 const getGroupMessages = async (req, res) => {
     try {
-        const user = await require('../models/User.schema').findById(req.user._id);
-        const clearedChat = user.clearedChats.find(c => c.targetId === req.params.groupId.toString());
-        const clearedAt = clearedChat ? clearedChat.clearedAt : new Date(0);
+        const userId = new mongoose.Types.ObjectId(req.user._id);
+        const groupId = new mongoose.Types.ObjectId(req.params.groupId); // convert để an toàn
 
-        const messages = await Message.find({ 
-            groupId: req.params.groupId,
-            createdAt: { $gte: clearedAt }
+        const messages = await Message.find({
+            groupId,
+            deletedFor: { 
+                $not: { $elemMatch: { $eq: userId } } 
+            }
         })
-            .populate('senderId', 'name avatar')
-            .sort({ createdAt: 1 });
+        .populate('senderId', 'name avatar')
+        .sort({ createdAt: 1 });
+
         res.json(messages);
-    } catch (error) {
+    } catch (err) {
+        console.error("getGroupMessages error:", err);
         res.status(500).json({ message: 'Server error fetching group messages' });
     }
 };
 
-// @desc    Get latest interaction mapping for sorting
-// @route   GET /api/messages/conversations
-// @access  Private
+// GET CONVERSATIONS (cũng sửa tương tự)
 const getConversations = async (req, res) => {
     try {
-        const user = await require('../models/User.schema').findById(req.user._id);
-        const clearedMap = {};
-        user.clearedChats.forEach(c => {
-            clearedMap[c.targetId] = c.clearedAt.getTime();
-        });
+        const userId = new mongoose.Types.ObjectId(req.user._id);
 
         const messages = await Message.find({
-            $or: [{senderId: req.user._id}, {receiverId: req.user._id}]
-        }).sort({createdAt: -1});
+            $or: [
+                { senderId: userId },
+                { receiverId: userId },
+                { groupId: { $exists: true } }
+            ],
+            deletedFor: { 
+                $not: { $elemMatch: { $eq: userId } } 
+            }
+        }).sort({ createdAt: -1 });
 
-        const convMap = {};
+        const map = {};
         messages.forEach(m => {
-            const otherId = m.groupId ? m.groupId.toString() : 
-                (m.senderId.toString() === req.user._id.toString() ? (m.receiverId ? m.receiverId.toString() : null) : m.senderId.toString());
-            
-            if (otherId && !convMap[otherId]) {
-                const msgTime = new Date(m.createdAt).getTime();
-                const clearTime = clearedMap[otherId] || 0;
-                
-                // Only consider this conversation active if the latest msg is after the unhide/clear date
-                if (msgTime >= clearTime) {
-                    convMap[otherId] = m.createdAt;
-                }
+            const otherId = m.groupId
+                ? m.groupId.toString()
+                : (m.senderId.toString() === userId.toString()
+                    ? m.receiverId?.toString()
+                    : m.senderId?.toString());
+
+            if (!otherId) return;
+            if (!map[otherId]) {
+                map[otherId] = m.createdAt;
             }
         });
 
-        res.json(convMap);
-    } catch (error) {
-        res.status(500).json({ message: 'Server error mapping conversations' });
+        res.json(map);
+    } catch (e) {
+        console.error("getConversations ERROR:", e);
+        res.status(500).json({ message: 'Error conversations' });
     }
-}
-
-// @desc    Send a new message (1-1 or Group)
-// @route   POST /api/messages
-// @access  Private
+};
+// SEND MESSAGE
 const sendMessage = async (req, res) => {
     try {
-        const { receiverId, groupId, content, image } = req.body;
-        
+        const { receiverId, groupId, content, fileUrl, fileType, fileName } = req.body;
+
         if (!receiverId && !groupId) {
-            return res.status(400).json({ message: 'Please provide receiver or group' });
-        }
-        if (!content && !image) {
-            return res.status(400).json({ message: 'Message cannot be empty' });
+            return res.status(400).json({ message: 'Missing target' });
         }
 
-        if (receiverId) {
-            // Xác minh người nhận có nằm trong list bạn bè không (chặn spam)
-            const senderInfo = await require('../models/User.schema').findById(req.user._id);
-            if (!senderInfo.friends.includes(receiverId)) {
-                return res.status(403).json({ message: "Chỉ bạn bè mới có thể gửi tin nhắn cho nhau" });
+        if (!content && !fileUrl && !req.body.callData) {
+            return res.status(400).json({ message: 'Empty message' });
             }
-        }
+
+            if (req.body.callData) {
+            const { type, status, duration, direction } = req.body.callData;
+
+            if (!type || !status || duration === undefined || !direction) {
+                return res.status(400).json({ message: 'Invalid callData' });
+            }
+            }
 
         let message = await Message.create({
             senderId: req.user._id,
             receiverId,
             groupId,
             content,
-            image
+            fileUrl,
+            fileType,
+            fileName,
+            callData: req.body.callData || null
         });
 
-        // Ensure we load sender details before broadcasting it
         message = await message.populate('senderId', 'name avatar');
 
-        // Broadcast using socket tied to Express
         if (req.io) {
-            if (groupId) {
-                req.io.to(groupId.toString()).emit('receive_message', message);
-            } else {
-                req.io.to(receiverId.toString()).emit('receive_message', message);
-            }
+        if (groupId) {
+            req.io.to(groupId.toString()).emit('receive_message', message);
+        } else {
+            // Chỉ emit cho người nhận, KHÔNG emit lại cho người gửi (vì người gửi đã có từ API response)
+            req.io.to(receiverId.toString()).emit('receive_message', message);
+            // Không emit cho sender nữa
+        }
         }
 
         res.status(201).json(message);
+
     } catch (error) {
-        console.error("Error saving message", error);
-        res.status(500).json({ message: 'Server error sending message' });
+        console.error(error);
+        res.status(500).json({ message: 'Send message failed' });
     }
 };
 
-module.exports = { getMessages, getGroupMessages, sendMessage, getConversations };
+const deleteForMe = async (req, res) => {
+    try {
+        const { messageId } = req.params;
+        const userObjectId = new mongoose.Types.ObjectId(req.user._id);
+
+        const message = await Message.findByIdAndUpdate(
+            messageId,
+            { $addToSet: { deletedFor: userObjectId } },
+            { new: true, runValidators: true }
+        );
+
+        if (!message) {
+            return res.status(404).json({ message: "Message not found" });
+        }
+
+        const payload = {
+            messageId: message._id.toString(),
+            type: 'me',
+            userId: req.user._id.toString()
+        };
+
+        // Emit
+        if (req.io) {
+            if (message.groupId) {
+                req.io.to(message.groupId.toString()).emit('message_deleted', payload);
+            } else {
+                // 1-1: emit cho cả hai người
+                const room1 = message.senderId.toString();
+                const room2 = message.receiverId.toString();
+                req.io.to(room1).emit('message_deleted', payload);
+                req.io.to(room2).emit('message_deleted', payload);
+            }
+        }
+
+        res.json({ success: true, message: "Deleted for me" });
+    } catch (err) {
+        console.error("DeleteForMe error:", err);
+        res.status(500).json({ message: "Error delete for me" });
+    }
+};
+
+const deleteForEveryone = async (req, res) => {
+    try {
+        const { messageId } = req.params;
+
+        const message = await Message.findById(messageId);
+        if (!message) return res.status(404).json({ message: "Not found" });
+
+        if (message.senderId.toString() !== req.user._id.toString()) {
+            return res.status(403).json({ message: "Not allowed" });
+        }
+
+        message.isDeleted = true;
+        message.content = null;
+        message.fileUrl = null;
+        message.fileType = 'text';
+        message.fileName = null;
+
+        await message.save();
+        const room = message.groupId
+        ? message.groupId.toString()
+        : [message.senderId.toString(), message.receiverId.toString()];
+
+        const payload = {
+            messageId,
+            type: 'all',
+            userId: req.user._id.toString()
+        };
+
+        if (req.io) {
+            if (Array.isArray(room)) {
+                room.forEach(r => req.io.to(r).emit('message_deleted', payload));
+            } else {
+                req.io.to(room).emit('message_deleted', payload);
+            }
+        }
+        
+
+        res.json({ message: "Deleted for everyone" });
+        
+
+    } catch (err) {
+        res.status(500).json({ message: "Error delete for everyone" });
+    }
+};
+// Thả / Bỏ reaction
+const toggleReaction = async (req, res) => {
+    try {
+        const { messageId } = req.params;
+        const { emoji } = req.body;           // ví dụ: "👍"
+        const userId = new mongoose.Types.ObjectId(req.user._id);
+
+        const message = await Message.findById(messageId);
+        if (!message) return res.status(404).json({ message: "Message not found" });
+
+        // Kiểm tra đã thả emoji này chưa
+        const existing = message.reactions.findIndex(
+            r => r.userId.toString() === userId.toString() && r.emoji === emoji
+        );
+
+        if (existing !== -1) {
+            // Bỏ reaction
+            message.reactions.splice(existing, 1);
+        } else {
+            // Thêm reaction (mỗi user chỉ 1 emoji cùng loại)
+            // Nếu muốn cho phép nhiều emoji khác nhau → không xóa cái cũ
+            // Xóa reaction cũ của user này (nếu muốn chỉ giữ 1 emoji/user)
+            message.reactions = message.reactions.filter(
+                r => r.userId.toString() !== userId.toString()
+            );
+            message.reactions.push({ userId, emoji });
+        }
+
+        await message.save();
+
+        const payload = {
+            messageId: message._id.toString(),
+            reactions: message.reactions,
+            userId: req.user._id.toString(),
+            emoji
+        };
+
+        // Emit real-time
+        if (req.io) {
+            if (message.groupId) {
+                req.io.to(message.groupId.toString()).emit('message_reaction', payload);
+            } else {
+                req.io.to(message.senderId.toString()).emit('message_reaction', payload);
+                req.io.to(message.receiverId.toString()).emit('message_reaction', payload);
+            }
+        }
+
+        res.json({ success: true, reactions: message.reactions });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ message: "Error toggling reaction" });
+    }
+};
+
+module.exports = {
+    getMessages,
+    getGroupMessages,
+    sendMessage,
+    getConversations,
+    deleteForMe,
+    deleteForEveryone,
+    toggleReaction
+};

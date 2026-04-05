@@ -6,44 +6,65 @@ const { protect } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
-// Auto-create folder if not exists
+// TỰ TẠO FOLDER
 const uploadDir = path.join(__dirname, '../../public/uploads');
 if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
 }
 
+// STORAGE
 const storage = multer.diskStorage({
     destination(req, file, cb) {
-        cb(null, 'public/uploads/');
+        cb(null, uploadDir);
     },
     filename(req, file, cb) {
         cb(null, `${req.user._id}-${Date.now()}${path.extname(file.originalname)}`);
     }
 });
 
+// FILE TYPE CHECK
 function checkFileType(file, cb) {
-    const filetypes = /jpg|jpeg|png|gif|webp/;
-    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
-    const mimetype = filetypes.test(file.mimetype);
+    const filetypes = /jpg|jpeg|png|gif|webp|mp4|mp3|wav|webm|pdf|doc|docx/;
+    const ext = filetypes.test(path.extname(file.originalname).toLowerCase());
+    const allowedMimes = [
+        'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+        'video/mp4',
+        'audio/mpeg', 'audio/wav', 'audio/webm',
+        'application/pdf',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    ];
 
-    if (extname && mimetype) {
-        return cb(null, true);
-    } else {
-        cb(new Error('Images only!'));
-    }
+    const mime = allowedMimes.includes(file.mimetype);
+
+    if (ext && mime) return cb(null, true);
+    cb(new Error(`Invalid file type: ${file.mimetype}`));
 }
 
 const upload = multer({
     storage,
-    fileFilter: function (req, file, cb) {
-        checkFileType(file, cb);
+    limits: { fileSize: 20 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => checkFileType(file, cb)
+});
+
+// UPLOAD
+router.post('/', protect, upload.array('files', 10), (req, res) => {
+    if (!req.files || req.files.length === 0) {
+        return res.status(400).json({ message: "No files" });
     }
-});
 
-router.post('/', protect, upload.single('image'), (req, res) => {
-    if (!req.file) return res.status(400).send({ message: "No image uploaded" });
-    const url = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-    res.send({ url });
-});
+    const baseUrl = process.env.BASE_URL || "http://localhost:3000";
 
+    const files = req.files.map(file => ({
+        url: `${baseUrl}/uploads/${file.filename}`,
+        fileType: file.mimetype,
+        fileName: file.originalname
+    }));
+
+    res.json({ files });
+});
+router.use((err, req, res, next) => {
+    console.error("UPLOAD ERROR:", err.message);
+    res.status(400).json({ message: err.message });
+});
 module.exports = router;

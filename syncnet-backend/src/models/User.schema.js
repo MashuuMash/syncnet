@@ -41,13 +41,6 @@ const userSchema = new mongoose.Schema(
         friendRequests: [{
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User'
-        }],
-        archivedChats: [{
-            type: String
-        }],
-        clearedChats: [{
-            targetId: String,
-            clearedAt: Date
         }]
     },
     {

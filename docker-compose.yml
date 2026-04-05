@@ -1,0 +1,27 @@
+version: "3.9"
+
+services:
+  backend:
+    build: ./syncnet-backend
+    environment:
+      - MONGO_URI=mongodb://host.docker.internal:27017/syncnet
+      - JWT_SECRET=super_secret_jwt_key_here_please_change_later
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./syncnet-backend/public/uploads:/app/public/uploads 
+    depends_on:
+      - redis
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  nginx:
+    image: nginx:latest
+    ports:
+      - "3000:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - backend
