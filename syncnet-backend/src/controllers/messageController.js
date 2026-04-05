@@ -142,7 +142,7 @@ const getArchivedConversations = async (req, res) => {
 // SEND MESSAGE
 const sendMessage = async (req, res) => {
     try {
-        const { receiverId, groupId, content, fileUrl, fileType, fileName } = req.body;
+        const { receiverId, groupId, content, fileUrl, fileType, messageType, fileName } = req.body;
 
         if (!receiverId && !groupId) {
             return res.status(400).json({ message: 'Missing target' });
@@ -176,6 +176,7 @@ const sendMessage = async (req, res) => {
             fileUrl,
             fileType,
             fileName,
+            messageType,
             callData: req.body.callData || null
         });
 

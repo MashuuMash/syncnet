@@ -1021,6 +1021,7 @@ const saveCallMessage = async ({
                     {/* Messages Scroller */}
                     <div className="flex-1 overflow-y-auto p-6 space-y-6">
                         {messages.map((msg) => {
+                            console.log(msg);
                             const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
                             const isMyMsg = senderIdStr === currentUser._id;
                             const isRevoked = msg.isDeleted === true;
@@ -1052,7 +1053,7 @@ const saveCallMessage = async ({
                                                     {msg.fileType === 'video' && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
                                                     {msg.fileType === 'audio' && <audio controls src={msg.fileUrl} className="mb-2" />}
                                                     {msg.fileType === 'file' && <a href={msg.fileUrl} target="_blank" className="text-blue-500 underline flex items-center gap-1 font-bold text-xs"><Paperclip size={14}/> {msg.fileName}</a>}
-                                                    {msg.fileType === 'call' && msg.callData && (
+                                                    {msg.messageType === 'call' && msg.callData && (
                                                         <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2">
                                                             <Phone size={14} />
                                                             <div>
@@ -1277,4 +1278,4 @@ const saveCallMessage = async ({
     </div>
   );
 }
-
+
