@@ -6,18 +6,12 @@ if (-not $root) {
     $root = Get-Location
 }
 
-$services = @(
-    @{ Path = "$root\syncnet-backend"; Command = "npm run dev" },
-    @{ Path = "$root\syncnet-app";      Command = "npm run dev" }
-)
+Write-Host "Starting Docker System & Frontend from: $root" -ForegroundColor Green
 
-Write-Host "Starting services from: $root" -ForegroundColor Green
+# Start Docker containers in detached mode and follow logs
+Write-Host "Launching Docker Compose Cluster..." -ForegroundColor Yellow
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd `"$root`"; Write-Host 'Building and scaling backend array (Please wait)...' -ForegroundColor Cyan; docker-compose up --build --scale backend=3 -d; docker-compose logs -f"
 
-foreach ($svc in $services) {
-    $path = $svc.Path
-    $cmd  = $svc.Command
-
-    Write-Host "Launching: $path" -ForegroundColor Yellow
-
-    Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd `"$path`"; $cmd"
-}
+# Start Frontend Component
+Write-Host "Launching Frontend React App..." -ForegroundColor Yellow
+Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd `"$root\syncnet-app`"; npm run dev"
