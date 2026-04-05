@@ -1,0 +1,5 @@
+start "" cmd /k conda activate PythonForFastAPITesting
+
+docker-compose up --build --scale backend=3
+
+docker-compose down
