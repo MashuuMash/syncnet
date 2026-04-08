@@ -250,32 +250,101 @@ export default function Chat({ isArchiveMode = false }) {
     const socket = socketService.getSocket();
     if (!socket) return;
     
-    const handleReceive = (msg) => {
-        if (processedMessagesRef.current.has(msg._id)) return;
+   const handleReceive = (msg) => {
+    // ===== HARD DEDUP (socket level) =====
+    /*if (processedMessagesRef.current.has(msg._id)) return;
+    processedMessagesRef.current.add(msg._id);*/
+    if (!processedMessagesRef.current.has(msg._id)) {
         processedMessagesRef.current.add(msg._id);
 
-        const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
-        const msgGroupId = msg.groupId ? (typeof msg.groupId === 'object' ? msg.groupId._id : msg.groupId) : null;
-        const badgeId = msgGroupId ? msgGroupId : senderIdStr;
-        
-        const currentSelected = selectedUserRef.current;
-        const isCurrentConversation = currentSelected && (currentSelected.isGroup 
-            ? msgGroupId === currentSelected._id 
-            : (senderIdStr === currentSelected._id || msg.receiverId === currentSelected._id));
+        setMessages(prev => {
+            if (prev.some(m => m._id === msg._id)) return prev;
+            return [...prev, msg];
+        });
+    }
 
-        let previewText = msg.isDeleted ? "Tin nhắn đã bị xóa" : (msg.fileUrl ? "[Tệp đính kèm]" : msg.content || "");
-        if (previewText.length > 30) previewText = previewText.substring(0, 30) + "...";
-        moveToTop(badgeId, previewText);
+    /*const senderIdStr = typeof msg.senderId === 'object'
+        ? msg.senderId._id
+        : msg.senderId;
 
-        if (isCurrentConversation) {
-            setMessages(prev => prev.some(m => m._id === msg._id) ? prev : [...prev, msg]);
-            if (!currentSelected.isGroup && senderIdStr === currentSelected._id) {
-                socket.emit('mark_seen', { senderId: senderIdStr });
-            }
-        } else if (senderIdStr !== currentUser._id) {
-            setUnreadCounts(prev => ({ ...prev, [badgeId]: (prev[badgeId] || 0) + 1 }));
-        }
+    const msgGroupId = msg.groupId
+        ? (typeof msg.groupId === 'object' ? msg.groupId._id : msg.groupId)
+        : null;*/
+
+    const normalizeId = (id) => {
+        if (!id) return null;
+        if (typeof id === 'object') return id._id?.toString() || id.toString();
+        return id.toString();
     };
+
+    const senderIdStr = normalizeId(msg.senderId);
+    const receiverIdStr = normalizeId(msg.receiverId);
+    const msgGroupId = normalizeId(msg.groupId);
+
+    //const badgeId = msgGroupId || senderIdStr;
+    const badgeId = msgGroupId || (senderIdStr === currentUser._id ? receiverIdStr : senderIdStr);
+
+    const currentSelected = selectedUserRef.current;
+
+    /*const isCurrentConversation =
+        currentSelected &&
+        (
+            currentSelected.isGroup
+                ? msgGroupId === currentSelected._id
+                : (
+                    /*senderIdStr === currentSelected._id ||
+                    msg.receiverId === currentSelected._id//
+                    senderIdStr === currentSelected._id ||
+                    receiverIdStr === currentSelected._id
+                )
+        );*/
+    const isCurrentConversation =
+    currentSelected &&
+    (
+        currentSelected.isGroup
+            ? msgGroupId === currentSelected._id
+            : (
+                (senderIdStr === currentSelected._id && receiverIdStr === currentUser._id) ||
+                (senderIdStr === currentUser._id && receiverIdStr === currentSelected._id)
+            )
+    );
+
+    // ===== UPDATE SIDEBAR =====
+    let previewText = msg.isDeleted
+        ? "Tin nhắn đã bị xóa"
+        : (msg.fileUrl ? "[Tệp đính kèm]" : msg.content || "");
+
+    if (previewText.length > 30)
+        previewText = previewText.substring(0, 30) + "...";
+
+    moveToTop(badgeId, previewText);
+
+    // ===== MAIN LOGIC =====
+    if (isCurrentConversation) {
+
+        setMessages(prev => {
+            if (prev.some(m => m._id === msg._id)) return prev;
+            return [...prev, msg];
+        });
+
+  
+        if (
+            !currentSelected.isGroup &&
+            senderIdStr === currentSelected._id
+        ) {
+            socket.emit('mark_seen', { senderId: senderIdStr });
+        }
+
+    } else {
+
+        if (senderIdStr !== currentUser._id) {
+            setUnreadCounts(prev => ({
+                ...prev,
+                [badgeId]: (prev[badgeId] || 0) + 1
+            }));
+        }
+    }
+};
 
     const handleSeen = ({ byUserId }) => {
         const currentSelected = selectedUserRef.current;
@@ -365,9 +434,35 @@ export default function Chat({ isArchiveMode = false }) {
 
     setUnreadCounts(prev => ({ ...prev, [selectedUser._id]: 0 }));
     setPartnerTyping(false);
+    const endpoint = selectedUser.isGroup
+    ? `/messages/group/${selectedUser._id}`
+    : `/messages/${selectedUser._id}`;
 
-    const endpoint = selectedUser.isGroup ? `/messages/group/${selectedUser._id}` : `/messages/${selectedUser._id}`;
-    api.get(endpoint).then(res => setMessages(res.data)).catch(console.error);
+    let isMounted = true;
+
+    api.get(endpoint)
+        .then(res => {
+            if (!isMounted) return;
+
+            // merge thay vì overwrite
+            setMessages(prev => {
+                if (!prev || prev.length === 0) return res.data;
+
+                const existingIds = new Set(prev.map(m => m._id));
+
+                const merged = [
+                    ...prev,
+                    ...res.data.filter(m => !existingIds.has(m._id))
+                ];
+
+                return merged;
+            });
+        })
+        .catch(console.error);
+
+    return () => {
+        isMounted = false;
+    };
 
     // Fetch group members for Info Sidebar
     if (selectedUser.isGroup) {
@@ -533,8 +628,11 @@ useEffect(() => {
                 : { content: inputText, receiverId: selectedUser._id };
 
             const res = await api.post('/messages', payload);
-
-            setMessages(prev => [...prev, res.data]);
+            setMessages(prev => {
+                if (prev.some(m => m._id === res.data._id)) return prev;
+                return [...prev, res.data];
+            });
+            //setMessages(prev => [...prev, res.data]);
             socket?.emit('send_message', res.data);
 
             let previewText = "Bạn: " + res.data.content;
@@ -562,7 +660,8 @@ if (uploadFiles.length > 0) {
         const payload = {
             content: '',
             fileUrl: file.url,
-            fileType: getFileType({ type: file.fileType }),
+            //fileType: getFileType({ type: file.fileType }),
+            fileType: getFileType({ type: file.fileType || file.mimetype }),
             fileName: file.fileName,
             ...(selectedUser.isGroup
                 ? { groupId: selectedUser._id }
@@ -575,9 +674,20 @@ if (uploadFiles.length > 0) {
     const results = await Promise.all(messagePromises);
     const messagesData = results.map(r => r.data);
 
-    setMessages(prev => [...prev, ...messagesData]);
+    //setMessages(prev => [...prev, ...messagesData]);
 
-    messagesData.forEach(msg => socket?.emit('send_message', msg));
+    //messagesData.forEach(msg => socket?.emit('send_message', msg));
+    // 1. UPDATE UI NGAY (optimistic render)
+    setMessages(prev => {
+        const existingIds = new Set(prev.map(m => m._id));
+        const newMsgs = messagesData.filter(m => !existingIds.has(m._id));
+        return [...prev, ...newMsgs];
+    });
+
+    // 2. EMIT SOCKET (CRITICAL FIX)
+    messagesData.forEach(msg => {
+        socket?.emit('send_message', msg);
+    });
     moveToTop(selectedUser._id, "Bạn: [Tệp đính kèm]");
 }
 
@@ -872,7 +982,11 @@ const saveCallMessage = async ({
     }
 
     const res = await api.post('/messages', payload);
-    setMessages(prev => [...prev, res.data]);
+    //setMessages(prev => [...prev, res.data]);
+    setMessages(prev => {
+        if (prev.some(m => m._id === res.data._id)) return prev;
+        return [...prev, res.data];
+    });
     const socket = socketService.getSocket();
     socket?.emit('send_message', res.data);
     moveToTop(selectedUser._id, "Bạn: [Tệp đính kèm]");
@@ -1022,8 +1136,8 @@ const saveCallMessage = async ({
                                                 <p className="italic text-gray-400 text-sm">Message removed</p>
                                             ) : (
                                                 <>
-                                                    {msg.fileType === 'image' && <img src={msg.fileUrl} className="rounded-xl mb-2 max-h-64 object-contain" />}
-                                                    {msg.fileType === 'video' && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
+                                                    {msg.fileType?.startsWith('image') && <img src={msg.fileUrl} className="rounded-xl mb-2 max-h-64 object-contain" />}
+                                                    {msg.fileType?.startsWith('video') && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
                                                     {msg.fileType === 'audio' && <audio controls src={msg.fileUrl} className="mb-2" />}
                                                     {msg.fileType === 'file' && <a href={msg.fileUrl} target="_blank" className="text-blue-500 underline flex items-center gap-1 font-bold text-xs"><Paperclip size={14}/> {msg.fileName}</a>}
                                                     {msg.messageType === 'call' && msg.callData && (

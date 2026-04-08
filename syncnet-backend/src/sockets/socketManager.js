@@ -76,18 +76,19 @@ const handleSockets = (io) => {
             io.emit('user_status_change', { userId, isOnline: false });
         });
         socket.on('send_message', (msg) => {
-    const senderId = socket.user._id.toString();
+        const senderId = socket.user._id.toString();
 
-    if (msg.groupId) {
-        // group chat
-        socket.to(msg.groupId.toString()).emit('receive_message', msg);
-    } else {
-        // private chat
-        const receiverId = msg.receiverId.toString();
+        if (msg.groupId) {
+            // group chat
+            socket.to(msg.groupId.toString()).emit('receive_message', msg);
+        } else {
+            // private chat
+            const receiverId = msg.receiverId.toString();
 
-        socket.to(receiverId).emit('receive_message', msg);
-    }
-        });
+            socket.to(receiverId).emit('receive_message', msg);
+        }
+            console.log("SOCKET SEND:", msg._id);
+            });
 
 
         // ===== CALL SIGNALING =====

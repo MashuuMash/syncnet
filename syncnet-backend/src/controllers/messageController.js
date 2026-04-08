@@ -208,7 +208,8 @@ const sendMessage = async (req, res) => {
             req.io.to(groupId.toString()).emit('receive_message', message);
         } else {
             // Chỉ emit cho người nhận, KHÔNG emit lại cho người gửi (vì người gửi đã có từ API response)
-            req.io.to(receiverId.toString()).emit('receive_message', message);
+            //req.io.to(receiverId.toString()).emit('receive_message', message);
+            //req.io.to(req.user._id.toString()).emit('receive_message', message);
             // Không emit cho sender nữa
         }
         }
@@ -273,37 +274,66 @@ const deleteForEveryone = async (req, res) => {
             return res.status(403).json({ message: "Not allowed" });
         }
 
+        // ===== UPDATE MESSAGE =====
         message.isDeleted = true;
         message.content = null;
         message.fileUrl = null;
-        message.fileType = 'text';
+        message.fileType = null;
         message.fileName = null;
 
-        await message.save();
-        const room = message.groupId
-        ? message.groupId.toString()
-        : [message.senderId.toString(), message.receiverId?.toString()].filter(Boolean);
+        if (!message.senderId) {
+            return res.status(500).json({ message: "Corrupted message: missing senderId" });
+        }
 
-        const payload = {
-            messageId,
-            type: 'all',
-            userId: req.user._id.toString()
+        await message.save();
+
+        // ===== BUILD ROOMS (SAFE) =====
+        let rooms = [];
+
+        if (message.groupId) {
+            rooms.push(message.groupId.toString());
+        } else {
+            const safeToString = (id) => {
+            try {
+                if (!id) return null;
+                if (typeof id === 'string') return id;
+                if (id.toString) return id.toString();
+                return null;
+            } catch {
+                return null;
+            }
         };
 
-        if (req.io) {
-            if (Array.isArray(room)) {
-                room.forEach(r => req.io.to(r).emit('message_deleted', payload));
-            } else {
-                req.io.to(room).emit('message_deleted', payload);
-            }
+        const senderRoom = safeToString(message.senderId);
+        const receiverRoom = safeToString(message.receiverId);
+
+        if (senderRoom) rooms.push(senderRoom);
+        if (receiverRoom) rooms.push(receiverRoom);
         }
-        
+
+        // sanitize
+        rooms = rooms.filter(r => typeof r === 'string' && r.length > 0);
+
+        // ===== BUILD PAYLOAD (FIXED) =====
+        const payload = {
+            messageId: message._id.toString(), // FIX: canonical id
+            type: 'all',
+            userId: req.user._id.toString()
+            // userId removed (not needed)
+        };
+
+        // ===== EMIT SOCKET =====
+        if (req.io && rooms.length > 0) {
+            rooms.forEach(r => {
+                req.io.to(r).emit('message_deleted', payload);
+            });
+        }
 
         res.json({ message: "Deleted for everyone" });
-        
 
     } catch (err) {
-        res.status(500).json({ message: "Error delete for everyone" });
+        console.error("deleteForEveryone ERROR:", err);
+        res.status(500).json({ message: err.message || "Error delete for everyone" });
     }
 };
 // Thả / Bỏ reaction
