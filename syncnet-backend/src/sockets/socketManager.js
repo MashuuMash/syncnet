@@ -26,7 +26,11 @@ const handleSockets = (io) => {
 
         // Update user status
         await User.findByIdAndUpdate(userId, { isOnline: true });
-        
+        // Emit current state for connected user
+        const onlineUsers = await User.find({ isOnline: true }).select('_id');
+
+        socket.emit('online_users', onlineUsers.map(u => u._id.toString()));
+
         // Broadcast presence
         io.emit('user_status_change', { userId, isOnline: true });
         // Trong io.on('connection')

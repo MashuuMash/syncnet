@@ -291,6 +291,21 @@ export default function Chat({ isArchiveMode = false }) {
         }
     };
 
+    const handleOnlineUsers = (userIds) => {
+        setContacts(prev =>
+            prev.map(c => ({
+                ...c,
+                isOnline: userIds.includes(c._id)
+            }))
+        );
+        setSelectedUser(prev => {
+            if (!prev || prev.isGroup) return prev;
+            return {
+                ...prev,
+                isOnline: userIds.includes(prev._id)
+            };
+        });
+    };
     const handleTyping = ({ userId, groupId }) => {
         const currentSelected = selectedUserRef.current;
         if (!currentSelected) return;
@@ -314,10 +329,11 @@ export default function Chat({ isArchiveMode = false }) {
     const handleReactionUpdate = (payload) => {
         setMessages(prev => prev.map(msg => msg._id === payload.messageId ? { ...msg, reactions: payload.reactions || [] } : msg));
     };
-
+    
     socket.on('receive_message', handleReceive);
     socket.on('messages_seen', handleSeen);
     socket.on('user_status_change', handlePresence);
+    socket.on('online_users', handleOnlineUsers);
     socket.on('user_typing', handleTyping);
     socket.on('user_stop_typing', handleStopTyping);
     socket.on('message_deleted', handleDeleted);
@@ -327,6 +343,7 @@ export default function Chat({ isArchiveMode = false }) {
         socket.off('receive_message', handleReceive);
         socket.off('messages_seen', handleSeen);
         socket.off('user_status_change', handlePresence);
+        socket.off('online_users', handleOnlineUsers);
         socket.off('user_typing', handleTyping);
         socket.off('user_stop_typing', handleStopTyping);
         socket.off('message_deleted', handleDeleted);
