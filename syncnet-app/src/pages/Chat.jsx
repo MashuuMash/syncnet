@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, MoreVertical, UserMinus, Info, Bell, Facebook, Smile, ChevronRight as ChevronRightIcon } from 'lucide-react';
+import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, MoreVertical, UserMinus, Info, Smile, ChevronRight as ChevronRightIcon, UserPlus, Users2, Check, Hash, Trash2 } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
@@ -18,7 +18,15 @@ export default function Chat({ isArchiveMode = false }) {
   const [showUnfriendModal, setShowUnfriendModal] = useState(false);
   const [unfriendConfirm, setUnfriendConfirm] = useState(null);
   const [friends, setFriends] = useState([]);
-
+  const [searchTerm, setSearchTerm] = useState('');
+  const [groupMembers, setGroupMembers] = useState([]);
+  const [showAddMemberModal, setShowAddMemberModal] = useState(false);
+  const [addMemberSearch, setAddMemberSearch] = useState('');
+  const [selectedNewMembers, setSelectedNewMembers] = useState([]);
+  const [isAddingMembers, setIsAddingMembers] = useState(false);
+  const [sentRequests, setSentRequests] = useState(new Set());
+  const callStateRef = useRef(null);
+  const callTimeoutRef = useRef(null);
   const archiveChat = async (e, userId) => {
     e.stopPropagation();
     try {
@@ -36,6 +44,29 @@ export default function Chat({ isArchiveMode = false }) {
         if (selectedUser?._id === userId) setMessages([]);
     } catch(e) {}
     setPopoverOpen(null);
+  };
+
+  const formatTime = (date) => {
+      const d = new Date(date);
+      const now = new Date();
+      if (d.toDateString() === now.toDateString()) {
+          return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      }
+      return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  };
+
+  const moveToTop = (id, lastMsg) => {
+    setContacts(prev => {
+        const newList = [...prev];
+        const idx = newList.findIndex(c => c._id === id);
+        if (idx !== -1) {
+            const [item] = newList.splice(idx, 1);
+            item.lastMessage = lastMsg;
+            item.lastTime = formatTime(new Date());
+            newList.unshift(item);
+        }
+        return newList;
+    });
   };
 
   const handleUnfriend = async () => {
@@ -81,9 +112,20 @@ export default function Chat({ isArchiveMode = false }) {
 
   const chatEndRef = useRef(null);
   const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  const selectedUserRef = useRef(null);
+  const processedMessagesRef = useRef(new Set());
+
+  useEffect(() => {
+    selectedUserRef.current = selectedUser;
+  }, [selectedUser]);
 
   const [callState, setCallState] = useState(null);
 // null | 'calling' | 'incoming' | 'in-call'
+  const callMetaRef = useRef({
+    clicker: false,
+    targetUserId: null,
+    accepted: false
+});
 
   const [incomingCall, setIncomingCall] = useState(null);
 
@@ -95,93 +137,399 @@ export default function Chat({ isArchiveMode = false }) {
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
-  // Init Contacts Sidebar (Both Users and Groups)
+  const ringtoneRef = useRef(
+    new Audio(window.location.origin + '/sounds/ringtone.mp3')
+    );
+
+  const ringbackRef = useRef(
+    new Audio(window.location.origin + '/sounds/ringback.mp3')
+    );
   useEffect(() => {
-  const handler = (e) => {
-    const { from, offer, isVideo } = e.detail;
+    callStateRef.current = callState;
+    }, [callState]);
+  // Init Contacts Sideba  // 1. Initial Listeners (Incoming Calls)
+  useEffect(() => {
+    const handleIncoming = (e) => {
+      const { from, offer, isVideo } = e.detail;
+      if (callStateRef.current) {
+        const socket = socketService.getSocket();
 
-    setIncomingCall({ from, offer, isVideo });
-    setCallType(isVideo ? 'video' : 'audio');
-    setCallState('incoming');
-  };
-
-  window.addEventListener('incoming_call', handler);
-
-  return () => window.removeEventListener('incoming_call', handler);
-}, []);
-
-    useEffect(() => {
-        const fetchSidebar = async () => {
-            let friendsData = [];
-            try {
-                const friendsRes = await api.get('/users/friends');
-                friendsData = friendsRes.data;
-                setFriends(friendsData);
-            } catch (e) { console.error("Friends fetch failed", e); }
-
-            try {
-                const [partnersRes, groupsRes, convRes] = await Promise.all([
-                    api.get('/users/chat-all-partners').catch(() => ({ data: [] })),
-                    (isArchiveMode ? Promise.resolve({ data: [] }) : api.get('/groups')).catch(() => ({ data: [] })),
-                    api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} }))
-                ]);
-                
-                const convMap = convRes.data || {};
-                const partnersData = partnersRes.data || [];
-                const groupsData = groupsRes.data || [];
-
-                // Map groups
-                const mappedGroups = groupsData.map(g => ({
-                    ...g,
-                    isGroup: true,
-                    avatar: 'https://ui-avatars.com/api/?name=Group&background=random'
-                }));
-                
-                // Combine
-                const combinedUsers = [...partnersData];
-                friendsData.forEach(f => {
-                    if (!combinedUsers.find(u => u._id === f._id)) {
-                        combinedUsers.push(f);
-                    }
-                });
-
-                const sortedContacts = [...mappedGroups, ...combinedUsers].sort((a,b) => {
-                    const timeA = convMap[a._id] ? new Date(convMap[a._id]).getTime() : 0;
-                    const timeB = convMap[b._id] ? new Date(convMap[b._id]).getTime() : 0;
-                    return timeB - timeA;
-                });
-
-                setContacts(sortedContacts);
-            } catch (e) {
-                console.error("Sidebar logic error", e);
-            }
-        }
-        fetchSidebar();
-    
-    // Listen for online/offline presence globally for the sidebar
-    const socket = socketService.getSocket();
-    if (socket) {
-      const handlePresence = ({ userId, isOnline }) => {
-        setContacts(prev => prev.map(c => (!c.isGroup && c._id === userId) ? { ...c, isOnline } : c));
-        setSelectedUser(prev => {
-            if (prev && !prev.isGroup && prev._id === userId) {
-                return { ...prev, isOnline };
-            }
-            return prev;
+        socket.emit('call:end', {
+            to: from,
+            rejected: true,
+            busy: true
         });
-      };
-      
-      socket.on('user_status_change', handlePresence);
-      return () => socket.off('user_status_change', handlePresence);
+
+        return;
+        }
+      ringtoneRef.current.loop = true;
+      ringtoneRef.current.play().catch(() => {});
+      callMetaRef.current = {
+        clicker: false,
+        targetUserId: from,
+        accepted: false,
+        remoteEnd: false,
+        rejected: false
+        };
+      setIncomingCall({ from, offer, isVideo });
+      setCallType(isVideo ? 'video' : 'audio');
+      setCallState('incoming');
+    };
+
+    const handleCallEnd = (e) => {
+  const { rejected } = e.detail || {};
+
+  callMetaRef.current.remoteEnd = true;
+
+  if (rejected) {
+    setCallStatus('rejected');
+  }
+
+  // ❗ KHÔNG cleanup ở đây
+  endCall();
+};
+
+    window.addEventListener('incoming_call', handleIncoming);
+    window.addEventListener('call_end', handleCallEnd);
+
+    return () => {
+      window.removeEventListener('incoming_call', handleIncoming);
+      window.removeEventListener('call_end', handleCallEnd);
+    };
+  }, [incomingCall]); // Dependency on incomingCall for closure in saveCallMessage
+
+  // 2. Sidebar Fetching & State Reset
+  useEffect(() => {
+    setSelectedUser(null);
+    setMessages([]);
+    setContacts([]);
+    
+    const fetchSidebar = async () => {
+        let friendsData = [];
+        try {
+            const friendsRes = await api.get('/users/friends');
+            friendsData = friendsRes.data;
+            setFriends(friendsData);
+        } catch (e) { console.error("Friends fetch failed", e); }
+
+        try {
+            const [userRes, partnersRes, groupsRes, convRes] = await Promise.all([
+                api.get('/users/me'),
+                api.get('/users/chat-all-partners').catch(() => ({ data: [] })),
+                api.get('/groups').catch(() => ({ data: [] })),
+                api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} }))
+            ]);
+            
+            const archivedChats = userRes.data.archivedChats || [];
+            const convMap = convRes.data || {};
+            const partnersData = partnersRes.data || [];
+            const groupsData = groupsRes.data || [];
+
+            const mappedGroups = groupsData.map(g => ({
+                ...g,
+                isGroup: true,
+                avatar: 'https://ui-avatars.com/api/?name=Group&background=random'
+            }));
+            
+            const combinedUsers = [...partnersData];
+            friendsData.forEach(f => {
+                if (!combinedUsers.find(u => u._id === f._id)) {
+                    combinedUsers.push(f);
+                }
+            });
+
+            const allContacts = [...mappedGroups, ...combinedUsers];
+            const filteredContacts = allContacts.filter(c => {
+                const isArchived = archivedChats.includes(c._id.toString());
+                return isArchiveMode ? isArchived : !isArchived;
+            });
+
+            // Map index bạn bè: index cao hơn = kết bạn gần đây hơn → ưu tiên cao hơn
+            const friendIndexMap = {};
+            friendsData.forEach((f, idx) => { friendIndexMap[f._id] = idx; });
+            const now = Date.now();
+
+            const sortedContacts = filteredContacts.sort((a, b) => {
+                const hasConvA = !!convMap[a._id];
+                const hasConvB = !!convMap[b._id];
+
+                // Cả hai đều có tin nhắn → sắp xếp theo thời gian mới nhất
+                if (hasConvA && hasConvB) {
+                    return new Date(convMap[b._id].time).getTime() - new Date(convMap[a._id].time).getTime();
+                }
+                // Chỉ A có tin nhắn → A lên trước
+                if (hasConvA) return -1;
+                // Chỉ B có tin nhắn → B lên trước
+                if (hasConvB) return 1;
+                // Cả hai chưa nhắn tin → bạn được kết sau (index cao hơn) lên trước
+                const idxA = friendIndexMap[a._id] ?? -1;
+                const idxB = friendIndexMap[b._id] ?? -1;
+                return idxB - idxA;
+            }).map(c => ({
+                ...c,
+                lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : 'Nhắn tin ngay'),
+                lastTime: convMap[c._id]?.time ? formatTime(convMap[c._id].time) : ''
+            }));
+
+            setContacts(sortedContacts);
+        } catch (e) { console.error("Sidebar logic error", e); }
+    };
+    fetchSidebar();
+  }, [isArchiveMode, location.pathname]);
+
+  // 3. Global Socket Message Listener (Once per mount)
+  useEffect(() => {
+    const socket = socketService.getSocket();
+    if (!socket) return;
+    
+   const handleReceive = (msg) => {
+    // ===== HARD DEDUP (socket level) =====
+    /*if (processedMessagesRef.current.has(msg._id)) return;
+    processedMessagesRef.current.add(msg._id);*/
+    if (!processedMessagesRef.current.has(msg._id)) {
+        processedMessagesRef.current.add(msg._id);
+
+        setMessages(prev => {
+            if (prev.some(m => m._id === msg._id)) return prev;
+            return [...prev, msg];
+        });
     }
+
+    /*const senderIdStr = typeof msg.senderId === 'object'
+        ? msg.senderId._id
+        : msg.senderId;
+
+    const msgGroupId = msg.groupId
+        ? (typeof msg.groupId === 'object' ? msg.groupId._id : msg.groupId)
+        : null;*/
+
+    const normalizeId = (id) => {
+        if (!id) return null;
+        if (typeof id === 'object') return id._id?.toString() || id.toString();
+        return id.toString();
+    };
+
+    const senderIdStr = normalizeId(msg.senderId);
+    const receiverIdStr = normalizeId(msg.receiverId);
+    const msgGroupId = normalizeId(msg.groupId);
+
+    //const badgeId = msgGroupId || senderIdStr;
+    const badgeId = msgGroupId || (senderIdStr === currentUser._id ? receiverIdStr : senderIdStr);
+
+    const currentSelected = selectedUserRef.current;
+
+    /*const isCurrentConversation =
+        currentSelected &&
+        (
+            currentSelected.isGroup
+                ? msgGroupId === currentSelected._id
+                : (
+                    /*senderIdStr === currentSelected._id ||
+                    msg.receiverId === currentSelected._id//
+                    senderIdStr === currentSelected._id ||
+                    receiverIdStr === currentSelected._id
+                )
+        );*/
+    const isCurrentConversation =
+    currentSelected &&
+    (
+        currentSelected.isGroup
+            ? msgGroupId === currentSelected._id
+            : (
+                (senderIdStr === currentSelected._id && receiverIdStr === currentUser._id) ||
+                (senderIdStr === currentUser._id && receiverIdStr === currentSelected._id)
+            )
+    );
+
+    // ===== UPDATE SIDEBAR =====
+    let previewText = msg.isDeleted
+        ? "Tin nhắn đã bị xóa"
+        : (msg.fileUrl ? "[Tệp đính kèm]" : msg.content || "");
+
+    if (previewText.length > 30)
+        previewText = previewText.substring(0, 30) + "...";
+
+    moveToTop(badgeId, previewText);
+
+    // ===== MAIN LOGIC =====
+    if (isCurrentConversation) {
+
+        setMessages(prev => {
+            if (prev.some(m => m._id === msg._id)) return prev;
+            return [...prev, msg];
+        });
+
+  
+        if (
+            !currentSelected.isGroup &&
+            senderIdStr === currentSelected._id
+        ) {
+            socket.emit('mark_seen', { senderId: senderIdStr });
+        }
+
+    } else {
+
+        if (senderIdStr !== currentUser._id) {
+            setUnreadCounts(prev => ({
+                ...prev,
+                [badgeId]: (prev[badgeId] || 0) + 1
+            }));
+        }
+    }
+};
+
+    const handleSeen = ({ byUserId }) => {
+        const currentSelected = selectedUserRef.current;
+        if (currentSelected && !currentSelected.isGroup && byUserId === currentSelected._id) {
+            setMessages(prev => prev.map(m => m.status !== 'seen' ? { ...m, status: 'seen' } : m));
+        }
+    };
+
+    const handlePresence = ({ userId, isOnline }) => {
+        setContacts(prev => prev.map(c => (!c.isGroup && c._id === userId) ? { ...c, isOnline } : c));
+        if (selectedUserRef.current && !selectedUserRef.current.isGroup && selectedUserRef.current._id === userId) {
+            setSelectedUser(prev => prev ? { ...prev, isOnline } : null);
+        }
+    };
+
+    const handleOnlineUsers = (userIds) => {
+        setContacts(prev =>
+            prev.map(c => ({
+                ...c,
+                isOnline: userIds.includes(c._id)
+            }))
+        );
+        setSelectedUser(prev => {
+            if (!prev || prev.isGroup) return prev;
+            return {
+                ...prev,
+                isOnline: userIds.includes(prev._id)
+            };
+        });
+    };
+    const handleTyping = ({ userId, groupId }) => {
+        const currentSelected = selectedUserRef.current;
+        if (!currentSelected) return;
+        if (currentSelected.isGroup ? groupId === currentSelected._id : userId === currentSelected._id) setPartnerTyping(true);
+    };
+
+    const handleStopTyping = ({ userId, groupId }) => {
+        const currentSelected = selectedUserRef.current;
+        if (!currentSelected) return;
+        if (currentSelected.isGroup ? groupId === currentSelected._id : userId === currentSelected._id) setPartnerTyping(false);
+    };
+
+    const handleDeleted = ({ messageId, type, userId }) => {
+        if (type === 'me' && userId === currentUser._id) {
+            setMessages(prev => prev.filter(m => m._id !== messageId));
+        } else if (type === 'all') {
+            setMessages(prev => prev.map(m => m._id === messageId ? { ...m, isDeleted: true, content: null, fileUrl: null, fileType: 'text', fileName: null } : m));
+        }
+    };
+
+    const handleReactionUpdate = (payload) => {
+        setMessages(prev => prev.map(msg => msg._id === payload.messageId ? { ...msg, reactions: payload.reactions || [] } : msg));
+    };
+    
+    socket.on('receive_message', handleReceive);
+        // ===== CALL SIGNALING LISTENERS =====
+
+    // nhận answer từ receiver
+    socket.on('call:answer', async ({ answer }) => {
+    const peer = peerRef.current;
+    if (!peer) return;
+
+    await peer.setRemoteDescription(new RTCSessionDescription(answer));
+
+    // add ICE pending
+    pendingCandidatesRef.current.forEach(async c => {
+        await peer.addIceCandidate(new RTCIceCandidate(c));
+    });
+    pendingCandidatesRef.current = [];
+    callMetaRef.current.accepted = true;
+    // QUAN TRỌNG: chuyển state
+    setCallState('in-call');
+    setCallStatus('in-call');
+    ringbackRef.current.pause();
+    ringbackRef.current.currentTime = 0;
+    });
+
+    // nhận ICE
+    socket.on('call:ice', async ({ candidate }) => {
+    const peer = peerRef.current;
+    if (!peer) return;
+
+    if (peer.remoteDescription) {
+        await peer.addIceCandidate(new RTCIceCandidate(candidate));
+    } else {
+        pendingCandidatesRef.current.push(candidate);
+    }
+    });
+
+    // ===== CALL END (CRITICAL FIX) =====
+    /*socket.on('call:end', ({ rejected, busy }) => {
+    console.log("call:end received", { rejected, busy });
+
+    // Nếu đang là caller
+    if (callMetaRef.current.clicker) {
+        // đánh dấu trạng thái
+        if (callSavedRef.current) {
+            cleanupCall();
+            return;
+            }
+        if (rejected) {
+        setCallStatus('rejected');
+        }
+
+        // QUAN TRỌNG: trigger endCall()
+        endCall();
+    } else {
+        // receiver chỉ cleanup
+        cleanupCall();
+    }*/
+    socket.on('call:end', ({ rejected, busy }) => {
+    console.log("call:end received", { rejected, busy });
+    callMetaRef.current.remoteEnd = true;
+    // Nếu đang là caller
+    /*if (callSavedRef.current) {
+        cleanupCall();
+        return;
+    }*/
+    
+    if (rejected) {
+        callMetaRef.current.rejected = true;
+        setCallStatus('rejected');
+    }
+
+    // QUAN TRỌNG: LUÔN endCall()
+    endCall();
+   
+    });
+    socket.on('messages_seen', handleSeen);
+    socket.on('user_status_change', handlePresence);
+    socket.on('online_users', handleOnlineUsers);
+    socket.on('user_typing', handleTyping);
+    socket.on('user_stop_typing', handleStopTyping);
+    socket.on('message_deleted', handleDeleted);
+    socket.on('message_reaction', handleReactionUpdate);
+
+    return () => {
+        socket.off('receive_message', handleReceive);
+        socket.off('messages_seen', handleSeen);
+        socket.off('user_status_change', handlePresence);
+        socket.off('online_users', handleOnlineUsers);
+        socket.off('user_typing', handleTyping);
+        socket.off('user_stop_typing', handleStopTyping);
+        socket.off('message_deleted', handleDeleted);
+        socket.off('message_reaction', handleReactionUpdate);
+    };
   }, []);
 
-
-
+  // 4. Room Management & History Fetching
   useEffect(() => {
     const socket = socketService.getSocket();
     if (!socket || !selectedUser) return;
-
+    
     if (selectedUser.isGroup) {
         socket.emit('join_room', selectedUser._id);
     } else {
@@ -189,241 +537,52 @@ export default function Chat({ isArchiveMode = false }) {
         socket.emit('join_room', selectedUser._id);
     }
 
-    }, [selectedUser]);
-  // Load Messages & Socket Setup when a user is selected
-  useEffect(() => {
-    if (!selectedUser) return;
-    
-    // Reset unread logic for this user
     setUnreadCounts(prev => ({ ...prev, [selectedUser._id]: 0 }));
     setPartnerTyping(false);
+    const endpoint = selectedUser.isGroup
+    ? `/messages/group/${selectedUser._id}`
+    : `/messages/${selectedUser._id}`;
 
-    const endpoint = selectedUser.isGroup ? `/messages/group/${selectedUser._id}` : `/messages/${selectedUser._id}`;
-    
-    // Fetch History
-    api.get(endpoint).then(res => {
-        setMessages(res.data);
-    }).catch(console.error);
+    let isMounted = true;
 
-    const socket = socketService.getSocket();
-    if (socket) {
-      if (!selectedUser.isGroup) {
-          socket.emit('mark_seen', { senderId: selectedUser._id });
-      }
+    api.get(endpoint)
+        .then(res => {
+            if (!isMounted) return;
 
-      const handleReceive = (msg) => {
-  const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
-  const msgGroupId = msg.groupId ? (typeof msg.groupId === 'object' ? msg.groupId._id : msg.groupId) : null;
-  
-  const isCurrentConversation = selectedUser.isGroup 
-      ? msgGroupId === selectedUser._id 
-      : (senderIdStr === selectedUser._id || msg.receiverId === selectedUser._id);
+            // merge thay vì overwrite
+            setMessages(prev => {
+                if (!prev || prev.length === 0) return res.data;
 
-  // Move to top sidebar
-  const badgeId = msgGroupId ? msgGroupId : senderIdStr;
-  setContacts(prev => {
-      const newList = [...prev];
-      const idx = newList.findIndex(c => c._id === badgeId);
-      if (idx !== -1) {
-          const [item] = newList.splice(idx, 1);
-          newList.unshift(item);
-      }
-      return newList;
-  });
+                const existingIds = new Set(prev.map(m => m._id));
 
-  if (isCurrentConversation) {
-      setMessages(prev => {
-          // Tránh duplicate mạnh hơn
-          const exists = prev.some(m => 
-            m._id === msg._id || 
-            (m.createdAt === msg.createdAt && m.senderId === msg.senderId)
-            );
-            if (exists) return prev;
-            return [...prev, msg];
-      });
+                const merged = [
+                    ...prev,
+                    ...res.data.filter(m => !existingIds.has(m._id))
+                ];
 
-      if (!selectedUser.isGroup && senderIdStr === selectedUser._id) {
-          socket.emit('mark_seen', { senderId: senderIdStr });
-      }
-  } else {
-      setUnreadCounts(prev => ({
-          ...prev,
-          [badgeId]: (prev[badgeId] || 0) + 1
-      }));
-  }
-};
+                return merged;
+            });
+        })
+        .catch(console.error);
 
-      const handleSeen = ({ byUserId }) => {
-        if (!selectedUser.isGroup && byUserId === selectedUser._id) {
-           setMessages(prev => prev.map(m => m.status !== 'seen' ? { ...m, status: 'seen' } : m));
-        }
-      };
+    return () => {
+        isMounted = false;
+    };
 
-      const handleTyping = ({ userId, groupId }) => {
-        const isMatch = selectedUser.isGroup
-            ? groupId === selectedUser._id
-            : userId === selectedUser._id;
-
-        if (isMatch) {
-            setPartnerTyping(true);
-        }
-        };
-
-        const handleStopTyping = ({ userId, groupId }) => {
-        const isMatch = selectedUser.isGroup
-            ? groupId === selectedUser._id
-            : userId === selectedUser._id;
-
-        if (isMatch) {
-            setPartnerTyping(false);
-        }
-        };
-
-      socket.on('receive_message', handleReceive);
-      socket.on('messages_seen', handleSeen);
-      socket.on('user_typing', handleTyping);
-      socket.on('user_stop_typing', handleStopTyping); 
-
-      const handleDeleted = ({ messageId, type, userId }) => {
-    if (type === 'me') {
-        // Chỉ người thực hiện delete for me mới ẩn tin nhắn
-        if (userId === currentUser._id) {
-            setMessages(prev => prev.filter(m => m._id !== messageId));
-        }
-        // Người kia không cần ẩn gì cả
-    } else if (type === 'all') {
-        setMessages(prev =>
-            prev.map(m =>
-                m._id === messageId
-                    ? {
-                        ...m,
-                        isDeleted: true,
-                        content: null,
-                        fileUrl: null,
-                        fileType: 'text',
-                        fileName: null
-                      }
-                    : m
-            )
-        );
+    // Fetch group members for Info Sidebar
+    if (selectedUser.isGroup) {
+        api.get(`/groups/${selectedUser._id}/members`)
+            .then(res => setGroupMembers(res.data))
+            .catch(() => setGroupMembers(selectedUser.members || []));
+    } else {
+        setGroupMembers([]);
     }
-};
 
-
-
-      socket.on('message_deleted', handleDeleted);
-
-      const handleReactionUpdate = (payload) => {
-        setMessages(prev => prev.map(msg =>
-          msg._id === payload.messageId
-            ? { ...msg, reactions: payload.reactions || [] }
-            : msg
-        ));
-      };
-
-      socket.on('message_reaction', handleReactionUpdate);
-      // ===== CALL EVENTS =====
-
-    
-
-    socket.on('call:answer', async ({ answer }) => {
-    //await peerRef.current.setRemoteDescription(new RTCSessionDescription(answer));
-    if (peerRef.current?.signalingState !== "stable") {
-        await peerRef.current.setRemoteDescription(new RTCSessionDescription(answer));
-
-        pendingCandidatesRef.current.forEach(async c => {
-            await peerRef.current.addIceCandidate(new RTCIceCandidate(c));
-        });
-        pendingCandidatesRef.current = [];
-        }
-    setCallState('in-call');
-    });
-
-    socket.on('call:ice', async ({ candidate }) => {
-        if (!peerRef.current) return;
-
-        if (peerRef.current.remoteDescription) {
-            await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
-        } else {
-            pendingCandidatesRef.current.push(candidate);
-        }
-        });
-
-    socket.on('call:end', () => {
-    const duration = callStartTimeRef.current
-        ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
-        : 0;
-
-    cleanupCall();
-
-    if (!callSavedRef.current) {
-        callSavedRef.current = true;
-        saveCallMessage({
-            status: duration === 0 ? 'missed' : 'ended',
-            duration,
-            direction: 'incoming',
-            targetUserId: incomingCall?.from || selectedUser?._id
-        });
-    }
-    callStartTimeRef.current = null;
-});
-      return () => {
-        socket.off('receive_message', handleReceive);
-        socket.off('messages_seen', handleSeen);
-        socket.off('user_typing', handleTyping);
-        socket.off('user_stop_typing', handleStopTyping);
-        socket.off('message_deleted', handleDeleted);
-        socket.off('message_reaction', handleReactionUpdate);
-        socket.off('call:answer');
-        socket.off('call:ice');
-        socket.off('call:end');
-      }
+    if (!selectedUser.isGroup) {
+        socket.emit('mark_seen', { senderId: selectedUser._id });
     }
   }, [selectedUser]);
-
-
-  useEffect(() => {
-  const handleIncoming = (e) => {
-    const { from, offer, isVideo } = e.detail;
-
-    setIncomingCall({ from, offer, isVideo });
-    setCallType(isVideo ? 'video' : 'audio');
-    setCallState('incoming');
-  };
-
-  window.addEventListener('incoming_call', handleIncoming);
-
-  return () => {
-    window.removeEventListener('incoming_call', handleIncoming);
-  };
-}, []);
-useEffect(() => {
-  const handleEnd = (e) => {
-    const { rejected } = e.detail || {};
-    const duration = callStartTimeRef.current
-      ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
-      : 0;
-
-    cleanupCall();
-
-    if (!callSavedRef.current) {
-      callSavedRef.current = true;
-      saveCallMessage({
-        status: rejected ? 'rejected' : (duration === 0 ? 'missed' : 'ended'),
-        duration,
-        direction: 'incoming',
-        targetUserId: incomingCall?.from || selectedUser?._id
-      });
-    }
-    callStartTimeRef.current = null;
-  };
-
-  window.addEventListener('call_end', handleEnd);
-
-  return () => {
-    window.removeEventListener('call_end', handleEnd);
-  };
-}, [incomingCall, selectedUser]);   // giữ nguyên dependency này là ổn
+   // giữ nguyên dependency này là ổn
   // Auto Scroll
 // Scroll khi có message mới
 useEffect(() => {
@@ -574,9 +733,16 @@ useEffect(() => {
                 : { content: inputText, receiverId: selectedUser._id };
 
             const res = await api.post('/messages', payload);
-
-            setMessages(prev => [...prev, res.data]);
+            setMessages(prev => {
+                if (prev.some(m => m._id === res.data._id)) return prev;
+                return [...prev, res.data];
+            });
+            //setMessages(prev => [...prev, res.data]);
             socket?.emit('send_message', res.data);
+
+            let previewText = "Bạn: " + res.data.content;
+            if (previewText.length > 30) previewText = previewText.substring(0, 30) + "...";
+            moveToTop(selectedUser._id, previewText);
         }
 
         // 2. SEND MULTIPLE FILES
@@ -599,7 +765,8 @@ if (uploadFiles.length > 0) {
         const payload = {
             content: '',
             fileUrl: file.url,
-            fileType: getFileType({ type: file.fileType }),
+            //fileType: getFileType({ type: file.fileType }),
+            fileType: getFileType({ type: file.fileType || file.mimetype }),
             fileName: file.fileName,
             ...(selectedUser.isGroup
                 ? { groupId: selectedUser._id }
@@ -612,9 +779,21 @@ if (uploadFiles.length > 0) {
     const results = await Promise.all(messagePromises);
     const messagesData = results.map(r => r.data);
 
-    setMessages(prev => [...prev, ...messagesData]);
+    //setMessages(prev => [...prev, ...messagesData]);
 
-    messagesData.forEach(msg => socket?.emit('send_message', msg));
+    //messagesData.forEach(msg => socket?.emit('send_message', msg));
+    // 1. UPDATE UI NGAY (optimistic render)
+    setMessages(prev => {
+        const existingIds = new Set(prev.map(m => m._id));
+        const newMsgs = messagesData.filter(m => !existingIds.has(m._id));
+        return [...prev, ...newMsgs];
+    });
+
+    // 2. EMIT SOCKET (CRITICAL FIX)
+    messagesData.forEach(msg => {
+        socket?.emit('send_message', msg);
+    });
+    moveToTop(selectedUser._id, "Bạn: [Tệp đính kèm]");
 }
 
         // 3. RESET
@@ -712,12 +891,32 @@ const startCall = async (isVideo = false) => {
       offer,
       isVideo
     });
+    ringbackRef.current.loop = true;
+    ringbackRef.current.play().catch(() => {});
 
     setCallState('calling');
     setCallType(isVideo ? 'video' : 'audio');
+    callMetaRef.current = {
+        clicker: true, 
+        targetUserId: selectedUser._id,
+        accepted: false,
+        remoteEnd: false,
+        rejected: false
+    };
     callStartTimeRef.current = Date.now();
     callSavedRef.current = false;        // ← SỬA LỖI Ở ĐÂY
+    // CLEAR timeout cũ trước
+    if (callTimeoutRef.current) {
+    clearTimeout(callTimeoutRef.current);
+    }
 
+    // tạo timeout mới
+    callTimeoutRef.current = setTimeout(() => {
+    if (callStateRef.current === 'calling') {
+        callMetaRef.current.endedBy = 'timeout';
+        endCall();
+    }
+    }, 10000);
   } catch (err) {
     console.error("Start call failed:", err);
   }
@@ -784,10 +983,17 @@ stream.getAudioTracks().forEach(track => {
     to: incomingCall.from,
     answer
   });
-
+  // STOP RINGTONE (receiver)
+  callMetaRef.current.accepted = true;
+  ringtoneRef.current.pause();
+  ringtoneRef.current.currentTime = 0;
   setCallState('in-call');
   setCallStatus('in-call');
   callStartTimeRef.current = Date.now();
+  if (callTimeoutRef.current) {
+    clearTimeout(callTimeoutRef.current);
+    callTimeoutRef.current = null;
+    }
 };
 const cleanupCall = () => {
   peerRef.current?.close();
@@ -801,49 +1007,105 @@ const cleanupCall = () => {
   setCallState(null);
   setIncomingCall(null);
   setCallType(null);           // ← thêm dòng này
-  callSavedRef.current = false;
+  //callSavedRef.current = false;
+  ringtoneRef.current.pause();
+  ringtoneRef.current.currentTime = 0;
+
+  ringbackRef.current.pause();
+  ringbackRef.current.currentTime = 0;
+  if (callTimeoutRef.current) {
+    clearTimeout(callTimeoutRef.current);
+    callTimeoutRef.current = null;
+    }
 };
 
 const endCall = () => {
   const socket = socketService.getSocket();
 
-  socket.emit('call:end', {
-    to: selectedUser._id
-  });
+  //CHỈ RETURN nếu ĐÃ SAVE TRƯỚC ĐÓ
+  if (callSavedRef.current) {
+    cleanupCall();
+    return;
+  }
 
-  cleanupCall();
+  // emit signal (1 lần)
+  if (!callMetaRef.current.remoteEnd) {
+    socket.emit('call:end', {
+      to: callMetaRef.current.targetUserId
+    });
+  }
 
   const duration = callStartTimeRef.current
     ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
     : 0;
-  if (!callSavedRef.current) {
-  callSavedRef.current = true;
-  saveCallMessage({
-    status: duration === 0 ? 'missed' : 'ended',
-    duration,
-    direction: 'outgoing',           // ← rõ ràng
-    targetUserId: selectedUser?._id
-  });
+
+  let status = 'ended';
+
+  const { accepted, rejected} = callMetaRef.current;
+
+  // ===== LOGIC STATUS =====
+  /*if (!accepted) {
+    status = 'missed';
+  }
+
+  if (remoteEnd && callStatus === 'rejected') {
+    status = 'rejected';
+  }
+
+  if (accepted && remoteEnd) {
+    status = 'ended';
+  }*/
+  /*if (!accepted) {
+  if (remoteEnd && callStatus === 'rejected') {
+    status = 'rejected'; // receiver từ chối
+  } else {
+    status = 'missed';   // timeout hoặc caller tự end
+  }
+    else {
+  status = 'ended';
 }
-  
-  callStartTimeRef.current = null; 
+}*/
+
+
+// CASE 2: ĐÃ ACCEPT → luôn là ended
+  if (!accepted) {
+  if (rejected) {
+    status = 'rejected';
+  } else {
+    status = 'missed';
+  }
+} else {
+  status = 'ended';
+}
+
+  // ===== SAVE (QUAN TRỌNG) =====
+  if (callMetaRef.current.clicker && !callSavedRef.current) {
+    callSavedRef.current = true;
+
+    saveCallMessage({
+      status,
+      duration: status === 'ended' ? duration : 0,
+      targetUserId: callMetaRef.current.targetUserId
+    });
+  }
+
+  // cleanup LUÔN ở CUỐI
+  cleanupCall();
+  callStartTimeRef.current = null;
 };
 const saveCallMessage = async ({ 
   status = 'ended', 
   duration = 0, 
-  direction = 'outgoing', 
   targetUserId 
 }) => {
   try {
-    const receiverId = targetUserId || incomingCall?.from || selectedUser?._id;
-
-    if (!receiverId) {
-      console.warn("⚠️ saveCallMessage: Không tìm thấy receiverId");
+    if (!targetUserId) {
+      console.error("Missing targetUserId");
       return;
     }
 
     const payload = {
-      receiverId,
+      receiverId: targetUserId,
       messageType: 'call',
       content: '',
       fileType: null,
@@ -851,33 +1113,24 @@ const saveCallMessage = async ({
       fileName: null,
       callData: {
         type: callType || 'audio',
-        status: status || 'ended',
+        status,
         duration: Number(duration) || 0,
-        direction: direction
+        direction: 'outgoing'
       }
     };
 
     const res = await api.post('/messages', payload);
 
-    console.log("✅ Call message saved successfully:", res.data._id);
+    const socket = socketService.getSocket();
+    socket?.emit('send_message', res.data);
 
-    // Kiểm tra xem có phải đang ở đúng cuộc trò chuyện không
-    const isCurrentChat = 
-      selectedUser?._id === receiverId || 
-      (incomingCall?.from === receiverId);
-
-    if (isCurrentChat) {
-      setMessages(prev => {
-        // Tránh duplicate
-        const alreadyExists = prev.some(m => m._id === res.data._id);
-        if (alreadyExists) return prev;
-
-        return [...prev, res.data];
-      });
-    }
+    setMessages(prev => {
+      if (prev.some(m => m._id === res.data._id)) return prev;
+      return [...prev, res.data];
+    });
 
   } catch (err) {
-    console.error("CALL MESSAGE ERROR:", err.response?.data || err.message || err);
+    console.error("CALL MESSAGE ERROR:", err);
   }
 };
 
@@ -908,9 +1161,14 @@ const saveCallMessage = async ({
     }
 
     const res = await api.post('/messages', payload);
-    setMessages(prev => [...prev, res.data]);
+    //setMessages(prev => [...prev, res.data]);
+    setMessages(prev => {
+        if (prev.some(m => m._id === res.data._id)) return prev;
+        return [...prev, res.data];
+    });
     const socket = socketService.getSocket();
     socket?.emit('send_message', res.data);
+    moveToTop(selectedUser._id, "Bạn: [Tệp đính kèm]");
   } catch (err) {
     console.error("voice send failed", err);
   }
@@ -924,11 +1182,16 @@ const saveCallMessage = async ({
             <h2 className="text-xl font-bold dark:text-white mb-4">Messages</h2>
             <div className="relative">
                 <Search className="absolute left-3 top-2.5 text-gray-400" size={16} />
-                <input placeholder="Search inbox..." className="w-full pl-9 pr-4 py-2 text-sm bg-white dark:bg-white/5 border dark:border-white/10 rounded-xl dark:text-white outline-none focus:border-primary" />
+                <input 
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="Search inbox..." 
+                    className="w-full pl-9 pr-4 py-2 text-sm bg-white dark:bg-white/5 border dark:border-white/10 rounded-xl dark:text-white outline-none focus:border-primary" 
+                />
             </div>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
-            {contacts.map(contact => (
+            {contacts.filter(c => c.name?.toLowerCase().includes(searchTerm.toLowerCase())).map(contact => (
                 <div 
                     key={contact._id} 
                     onClick={() => setSelectedUser(contact)}
@@ -940,9 +1203,12 @@ const saveCallMessage = async ({
                             {!contact.isGroup && contact.isOnline && <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
                         </div>
                         <div>
-                            <h4 className="font-bold dark:text-white">{contact.name}</h4>
-                            <p className={`text-xs truncate w-24 ${unreadCounts[contact._id] ? 'font-black text-primary' : 'text-gray-500'}`}>
-                                {contact.isGroup ? 'Group Chat' : 'Direct Message'}
+                            <div className="flex items-center justify-between gap-1 w-full">
+                                <h4 className="font-bold dark:text-white truncate max-w-[120px]">{contact.name}</h4>
+                                <span className="text-[10px] text-gray-400 font-medium">{contact.lastTime}</span>
+                            </div>
+                            <p className={`text-xs truncate w-40 ${unreadCounts[contact._id] ? 'font-black text-primary' : 'text-gray-500'}`}>
+                                {contact.lastMessage}
                             </p>
                         </div>
                     </div>
@@ -1021,6 +1287,7 @@ const saveCallMessage = async ({
                     {/* Messages Scroller */}
                     <div className="flex-1 overflow-y-auto p-6 space-y-6">
                         {messages.map((msg) => {
+                            console.log(msg);
                             const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
                             const isMyMsg = senderIdStr === currentUser._id;
                             const isRevoked = msg.isDeleted === true;
@@ -1048,19 +1315,33 @@ const saveCallMessage = async ({
                                                 <p className="italic text-gray-400 text-sm">Message removed</p>
                                             ) : (
                                                 <>
-                                                    {msg.fileType === 'image' && <img src={msg.fileUrl} className="rounded-xl mb-2 max-h-64 object-contain" />}
-                                                    {msg.fileType === 'video' && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
+                                                    {msg.fileType?.startsWith('image') && <img src={msg.fileUrl} className="rounded-xl mb-2 max-h-64 object-contain" />}
+                                                    {msg.fileType?.startsWith('video') && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
                                                     {msg.fileType === 'audio' && <audio controls src={msg.fileUrl} className="mb-2" />}
                                                     {msg.fileType === 'file' && <a href={msg.fileUrl} target="_blank" className="text-blue-500 underline flex items-center gap-1 font-bold text-xs"><Paperclip size={14}/> {msg.fileName}</a>}
-                                                    {msg.fileType === 'call' && msg.callData && (
-                                                        <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2">
-                                                            <Phone size={14} />
-                                                            <div>
-                                                                <p>{msg.callData.direction === 'outgoing' ? 'Cuộc gọi đi' : 'Cuộc gọi đến'}</p>
-                                                                <p className="opacity-50">{msg.callData.status === 'missed' ? 'Nhỡ' : (msg.callData.status === 'rejected' ? 'Từ chối' : `${Math.floor((msg.callData.duration || 0) / 60)}p ${ (msg.callData.duration || 0) % 60 }s`)}</p>
+                                                    {msg.messageType === 'call' && msg.callData && (() => {
+                                                        const isCaller = senderIdStr === currentUser._id;
+
+                                                        return (
+                                                            <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2">
+                                                                <Phone size={14} />
+                                                                <div>
+                                                                    <p>
+                                                                        {isCaller ? 'Cuộc gọi đi' : 'Cuộc gọi đến'}
+                                                                    </p>
+
+                                                                    <p className="opacity-50">
+                                                                        {msg.callData.status === 'missed'
+                                                                            ? (isCaller ? 'Không bắt máy' : 'Nhỡ')
+                                                                            : msg.callData.status === 'rejected'
+                                                                                ? 'Từ chối'
+                                                                                : `${Math.floor((msg.callData.duration || 0) / 60)}p ${(msg.callData.duration || 0) % 60}s`
+                                                                        }
+                                                                    </p>
+                                                                </div>
                                                             </div>
-                                                        </div>
-                                                    )}
+                                                        );
+                                                    })()}
                                                     {msg.content && <p className="text-sm whitespace-pre-wrap">{msg.content}</p>}
                                                 </>
                                             )}
@@ -1163,34 +1444,190 @@ const saveCallMessage = async ({
             )}
         </div>
 
-        {/* Right Sidebar - High Level (Pushes Header) */}
+        {/* Right Sidebar */}
         {selectedUser && showInfoSidebar && (
-            <div className="w-80 bg-white/30 dark:bg-black/10 backdrop-blur-3xl flex flex-col items-center p-8 animate-in slide-in-from-right duration-500 border-l dark:border-white/5 z-30">
-                <div className="relative mb-6 mt-12 bg-none">
-                    <img src={selectedUser.avatar || 'https://via.placeholder.com/150'} className="w-24 h-24 rounded-full object-cover border-4 border-primary p-0.5 shadow-xl" />
-                    {!selectedUser.isGroup && selectedUser.isOnline && <span className="absolute bottom-1.5 right-1.5 w-5 h-5 bg-green-500 rounded-full border-4 border-white dark:border-gray-900"></span>}
-                </div>
-                
-                <h2 className="text-xl font-black dark:text-white mb-1 text-center leading-tight uppercase tracking-tight">{selectedUser.name}</h2>
-                <p className={`text-[10px] font-black uppercase tracking-[0.25em] mb-12 ${selectedUser.isOnline ? 'text-green-500' : 'text-gray-500'}`}>
-                    {selectedUser.isOnline ? 'Active Now' : 'Disconnected'}
-                </p>
+            <div className="w-80 bg-white/60 dark:bg-black/20 backdrop-blur-2xl flex flex-col border-l dark:border-white/5 z-30 overflow-y-auto animate-in slide-in-from-right duration-300">
 
-                <div className="flex-1 w-full space-y-4">
-                    {/* Placeholder for future info if needed, but currently simplified */}
-                    <div className="p-4 bg-white/5 rounded-2xl border border-white/5 opacity-50">
-                        <p className="text-[10px] font-black uppercase text-gray-500 tracking-widest text-center">No additional info</p>
+                {/* ── Profile Header ── */}
+                <div className="flex flex-col items-center pt-8 pb-6 px-6">
+                    <div className="relative mb-4">
+                        <img src={selectedUser.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedUser.name)}&background=6366f1&color=fff`} className="w-20 h-20 rounded-full object-cover border-4 border-primary/30 shadow-xl" />
+                        {!selectedUser.isGroup && selectedUser.isOnline && <span className="absolute bottom-1 right-1 w-4 h-4 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
+                    </div>
+                    <h2 className="text-base font-black dark:text-white text-gray-900 text-center leading-tight">{selectedUser.name}</h2>
+                    <p className={`text-[10px] font-bold uppercase tracking-widest mt-1 ${
+                        selectedUser.isGroup ? 'text-gray-400' : selectedUser.isOnline ? 'text-green-500' : 'text-gray-400'
+                    }`}>
+                        {selectedUser.isGroup ? `${groupMembers.length} thành viên` : selectedUser.isOnline ? 'Đang hoạt động' : 'Không hoạt động'}
+                    </p>
+
+                    {/* Add member button — only for groups */}
+                    {selectedUser.isGroup && (
+                        <button
+                            onClick={() => { setShowAddMemberModal(true); setSelectedNewMembers([]); setAddMemberSearch(''); }}
+                            className="mt-3 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-colors"
+                        >
+                            <UserPlus size={13} /> Thêm thành viên
+                        </button>
+                    )}
+                </div>
+
+                <div className="flex-1 px-4 pb-6 space-y-5">
+
+                    {/* ── Group Members ── */}
+                    {selectedUser.isGroup && groupMembers.length > 0 && (
+                        <div>
+                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 px-1">Thành viên</p>
+                            <div className="space-y-0.5">
+                                {groupMembers.map((m, idx) => {
+                                    const memberId = m._id?.toString();
+                                    const isSelf = memberId === currentUser._id;
+                                    const isFriendAlready = friends.some(f => f._id === memberId || f._id?.toString() === memberId);
+                                    const hasSentRequest = sentRequests.has(memberId);
+
+                                    const handleSendRequest = async (e) => {
+                                        e.stopPropagation();
+                                        try {
+                                            await api.post(`/users/friend-request/${memberId}`);
+                                            setSentRequests(prev => new Set([...prev, memberId]));
+                                        } catch (err) {
+                                            console.error('Gửi lời mời thất bại:', err);
+                                        }
+                                    };
+
+                                    return (
+                                        <div key={memberId || idx} className="flex items-center gap-3 p-2 rounded-xl hover:bg-white/50 dark:hover:bg-white/5 transition-colors group">
+                                            <img
+                                                src={m.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || 'U')}&background=6366f1&color=fff`}
+                                                className="w-8 h-8 rounded-full object-cover shrink-0"
+                                                alt={m.name}
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <p className="text-sm font-semibold dark:text-white text-gray-800 truncate">{m.name}</p>
+                                            </div>
+                                            {/* Online dot */}
+                                            {m.isOnline && !isSelf && isFriendAlready && (
+                                                <span className="w-2 h-2 bg-green-500 rounded-full shrink-0"></span>
+                                            )}
+                                            {/* Add friend button */}
+                                            {!isSelf && !isFriendAlready && (
+                                                <button
+                                                    onClick={handleSendRequest}
+                                                    disabled={hasSentRequest}
+                                                    title={hasSentRequest ? 'Đã gửi lời mời' : 'Kết bạn'}
+                                                    className={`shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition-all ${
+                                                        hasSentRequest
+                                                            ? 'bg-gray-100 dark:bg-white/5 text-gray-400 cursor-default'
+                                                            : 'bg-primary/10 hover:bg-primary text-primary hover:text-white'
+                                                    }`}
+                                                >
+                                                    <UserPlus size={11} />
+                                                    {hasSentRequest ? 'Đã gửi' : 'Kết bạn'}
+                                                </button>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ── Media Gallery ── */}
+                    {(() => {
+                        const mediaMessages = messages.filter(m => m.fileType === 'image' && m.fileUrl);
+                        return (
+                            <div>
+                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 px-1">File phương tiện</p>
+                                {mediaMessages.length === 0 ? (
+                                    <div className="rounded-xl border border-dashed border-gray-200 dark:border-white/10 p-5 flex flex-col items-center gap-2 text-gray-400">
+                                        <ImageIcon size={22} strokeWidth={1.5} />
+                                        <p className="text-xs">Chưa có ảnh nào</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                        {mediaMessages.slice(-12).map((m, i) => (
+                                            <a key={m._id || i} href={m.fileUrl} target="_blank" rel="noreferrer" className="aspect-square rounded-lg overflow-hidden block hover:opacity-80 transition-opacity">
+                                                <img src={m.fileUrl} className="w-full h-full object-cover" />
+                                            </a>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
+
+                    {/* ── Unfriend button (DM only) ── */}
+                    {!selectedUser.isGroup && (
+                        <button
+                            onClick={() => { setUnfriendConfirm(selectedUser); setShowUnfriendModal(true); }}
+                            className="w-full py-3 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 border border-red-500/20 active:scale-95"
+                        >
+                            <UserMinus size={15} /> Hủy kết bạn
+                        </button>
+                    )}
+                </div>
+            </div>
+        )}
+
+        {/* ── Add Member Modal ── */}
+        {showAddMemberModal && selectedUser?.isGroup && (
+            <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setShowAddMemberModal(false)}>
+                <div className="bg-white dark:bg-[#1a1a1a] w-full max-w-sm rounded-2xl shadow-2xl border border-gray-200 dark:border-white/10 overflow-hidden" onClick={e => e.stopPropagation()}>
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-white/10">
+                        <div className="flex items-center gap-2">
+                            <div className="w-7 h-7 rounded-lg bg-primary/10 flex items-center justify-center"><UserPlus size={14} className="text-primary" /></div>
+                            <h3 className="font-bold text-gray-900 dark:text-white text-sm">Thêm thành viên</h3>
+                        </div>
+                        <button onClick={() => setShowAddMemberModal(false)} className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-400 transition-colors"><X size={16} /></button>
+                    </div>
+                    <div className="p-4 space-y-3">
+                        <div className="relative">
+                            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                            <input
+                                value={addMemberSearch}
+                                onChange={e => setAddMemberSearch(e.target.value)}
+                                placeholder="Tìm bạn bè..."
+                                className="w-full pl-9 pr-4 py-2.5 bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 rounded-xl text-gray-900 dark:text-white text-sm outline-none focus:ring-2 focus:ring-primary/40 transition-all placeholder:text-gray-400"
+                            />
+                        </div>
+                        <div className="max-h-52 overflow-y-auto space-y-0.5">
+                            {friends
+                                .filter(f => !groupMembers.some(m => m._id === f._id))
+                                .filter(f => f.name?.toLowerCase().includes(addMemberSearch.toLowerCase()))
+                                .map(f => {
+                                    const isSelected = selectedNewMembers.includes(f._id);
+                                    return (
+                                        <div key={f._id} onClick={() => setSelectedNewMembers(prev => isSelected ? prev.filter(id => id !== f._id) : [...prev, f._id])} className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all ${ isSelected ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-gray-50 dark:hover:bg-white/5' }`}>
+                                            <div className="flex items-center gap-3">
+                                                <img src={f.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(f.name)}&background=6366f1&color=fff`} className="w-8 h-8 rounded-full object-cover" />
+                                                <span className="text-sm font-semibold text-gray-800 dark:text-white">{f.name}</span>
+                                            </div>
+                                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-all ${ isSelected ? 'bg-primary border-primary' : 'border-gray-300 dark:border-white/20' }`}>
+                                                {isSelected && <Check size={10} strokeWidth={3} className="text-white" />}
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            }
+                        </div>
+                        <button
+                            disabled={selectedNewMembers.length === 0 || isAddingMembers}
+                            onClick={async () => {
+                                setIsAddingMembers(true);
+                                try {
+                                    await api.post(`/groups/${selectedUser._id}/members`, { members: selectedNewMembers });
+                                    const res = await api.get(`/groups/${selectedUser._id}/members`);
+                                    setGroupMembers(res.data);
+                                    setShowAddMemberModal(false);
+                                } catch(e) { console.error(e); }
+                                finally { setIsAddingMembers(false); }
+                            }}
+                            className="w-full py-3 bg-primary text-white rounded-xl font-bold text-sm hover:opacity-90 transition-all disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+                        >
+                            {isAddingMembers ? 'Đang thêm...' : `Thêm ${selectedNewMembers.length > 0 ? `(${selectedNewMembers.length})` : ''}`}
+                        </button>
                     </div>
                 </div>
-
-                {!selectedUser.isGroup && (
-                    <button 
-                        onClick={() => { setUnfriendConfirm(selectedUser); setShowUnfriendModal(true); }}
-                        className="w-full py-5 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white rounded-2xl font-black text-xs uppercase tracking-[0.2em] transition-all flex items-center justify-center gap-3 border border-red-500/20 shadow-lg shadow-red-500/5 hover:shadow-red-500/30 active:scale-95"
-                    >
-                        <UserMinus size={18} /> Unfriend
-                    </button>
-                )}
             </div>
         )}
       </div>
@@ -1257,13 +1694,32 @@ const saveCallMessage = async ({
               <button 
                 onClick={() => { 
                     const socket = socketService.getSocket(); 
-                    socket.emit('call:end', { to: incomingCall.from, rejected: true }); 
-                    if (!callSavedRef.current) { 
+                    //callMetaRef.current.endedBy = 'receiver';
+                    
+                    socket.emit('call:end', { 
+                        to: incomingCall.from, 
+                        rejected: true 
+                    });
+
+                    /*if (!callSavedRef.current) { 
                         callSavedRef.current = true; 
-                        saveCallMessage({ status: 'rejected', duration: 0, direction: 'incoming', targetUserId: incomingCall.from }); 
-                    } 
-                    setCallState(null); 
-                    setIncomingCall(null); 
+                        
+
+                        saveCallMessage({ 
+                            status: 'rejected', 
+                            duration: 0, 
+                            direction: 'outgoing', // FIX
+                            targetUserId: incomingCall.from 
+                        }); 
+                    } */
+
+                    //setCallState(null); 
+                    //setIncomingCall(null); 
+                    callMetaRef.current.remoteEnd = false;
+                    callMetaRef.current.accepted = false;
+                    setCallStatus('rejected');
+                    //cleanupCall();
+                    endCall();
                 }} 
                 className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"
               >
@@ -1277,4 +1733,4 @@ const saveCallMessage = async ({
     </div>
   );
 }
-
+

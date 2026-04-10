@@ -60,12 +60,17 @@ const getGroupMessages = async (req, res) => {
 const getConversations = async (req, res) => {
     try {
         const userId = new mongoose.Types.ObjectId(req.user._id);
+        const Group = require('../models/Group.schema');
+
+        // Lấy danh sách nhóm mà user là thành viên
+        const userGroups = await Group.find({ members: userId }).select('_id');
+        const groupIds = userGroups.map(g => g._id);
 
         const messages = await Message.find({
             $or: [
                 { senderId: userId },
                 { receiverId: userId },
-                { groupId: { $exists: true } }
+                { groupId: { $in: groupIds } }
             ],
             deletedFor: { 
                 $not: { $elemMatch: { $eq: userId } } 
@@ -92,7 +97,15 @@ const getConversations = async (req, res) => {
             if (new Date(m.createdAt) < new Date(clearedAt)) return;
 
             if (!map[otherId]) {
-                map[otherId] = m.createdAt;
+                const isMe = m.senderId.toString() === userId.toString();
+                let contentText = m.isDeleted ? "Tin nhắn đã bị xóa" : (m.fileUrl ? "[Tệp đính kèm]" : m.content || "");
+                if (contentText.length > 30) contentText = contentText.substring(0, 30) + "...";
+                
+                map[otherId] = {
+                    time: m.createdAt,
+                    lastMessage: (isMe ? "Bạn: " : "") + contentText,
+                    senderId: m.senderId.toString()
+                };
             }
         });
 
@@ -129,7 +142,15 @@ const getArchivedConversations = async (req, res) => {
             if (!otherId || !archivedIds.includes(otherId)) return;
 
             if (!map[otherId]) {
-                map[otherId] = m.createdAt;
+                const isMe = m.senderId.toString() === userId.toString();
+                let contentText = m.isDeleted ? "Tin nhắn đã bị xóa" : (m.fileUrl ? "[Tệp đính kèm]" : (m.content || ""));
+                if (contentText.length > 30) contentText = contentText.substring(0, 30) + "...";
+
+                map[otherId] = {
+                    time: m.createdAt,
+                    lastMessage: (isMe ? "Bạn: " : "") + contentText,
+                    senderId: m.senderId.toString()
+                };
             }
         });
 
@@ -142,7 +163,7 @@ const getArchivedConversations = async (req, res) => {
 // SEND MESSAGE
 const sendMessage = async (req, res) => {
     try {
-        const { receiverId, groupId, content, fileUrl, fileType, fileName } = req.body;
+        const { receiverId, groupId, content, fileUrl, fileType, messageType, fileName } = req.body;
 
         if (!receiverId && !groupId) {
             return res.status(400).json({ message: 'Missing target' });
@@ -176,6 +197,7 @@ const sendMessage = async (req, res) => {
             fileUrl,
             fileType,
             fileName,
+            messageType,
             callData: req.body.callData || null
         });
 
@@ -186,7 +208,8 @@ const sendMessage = async (req, res) => {
             req.io.to(groupId.toString()).emit('receive_message', message);
         } else {
             // Chỉ emit cho người nhận, KHÔNG emit lại cho người gửi (vì người gửi đã có từ API response)
-            req.io.to(receiverId.toString()).emit('receive_message', message);
+            //req.io.to(receiverId.toString()).emit('receive_message', message);
+            //req.io.to(req.user._id.toString()).emit('receive_message', message);
             // Không emit cho sender nữa
         }
         }
@@ -251,37 +274,66 @@ const deleteForEveryone = async (req, res) => {
             return res.status(403).json({ message: "Not allowed" });
         }
 
+        // ===== UPDATE MESSAGE =====
         message.isDeleted = true;
         message.content = null;
         message.fileUrl = null;
-        message.fileType = 'text';
+        message.fileType = null;
         message.fileName = null;
 
-        await message.save();
-        const room = message.groupId
-        ? message.groupId.toString()
-        : [message.senderId.toString(), message.receiverId?.toString()].filter(Boolean);
+        if (!message.senderId) {
+            return res.status(500).json({ message: "Corrupted message: missing senderId" });
+        }
 
-        const payload = {
-            messageId,
-            type: 'all',
-            userId: req.user._id.toString()
+        await message.save();
+
+        // ===== BUILD ROOMS (SAFE) =====
+        let rooms = [];
+
+        if (message.groupId) {
+            rooms.push(message.groupId.toString());
+        } else {
+            const safeToString = (id) => {
+            try {
+                if (!id) return null;
+                if (typeof id === 'string') return id;
+                if (id.toString) return id.toString();
+                return null;
+            } catch {
+                return null;
+            }
         };
 
-        if (req.io) {
-            if (Array.isArray(room)) {
-                room.forEach(r => req.io.to(r).emit('message_deleted', payload));
-            } else {
-                req.io.to(room).emit('message_deleted', payload);
-            }
+        const senderRoom = safeToString(message.senderId);
+        const receiverRoom = safeToString(message.receiverId);
+
+        if (senderRoom) rooms.push(senderRoom);
+        if (receiverRoom) rooms.push(receiverRoom);
         }
-        
+
+        // sanitize
+        rooms = rooms.filter(r => typeof r === 'string' && r.length > 0);
+
+        // ===== BUILD PAYLOAD (FIXED) =====
+        const payload = {
+            messageId: message._id.toString(), // FIX: canonical id
+            type: 'all',
+            userId: req.user._id.toString()
+            // userId removed (not needed)
+        };
+
+        // ===== EMIT SOCKET =====
+        if (req.io && rooms.length > 0) {
+            rooms.forEach(r => {
+                req.io.to(r).emit('message_deleted', payload);
+            });
+        }
 
         res.json({ message: "Deleted for everyone" });
-        
 
     } catch (err) {
-        res.status(500).json({ message: "Error delete for everyone" });
+        console.error("deleteForEveryone ERROR:", err);
+        res.status(500).json({ message: err.message || "Error delete for everyone" });
     }
 };
 // Thả / Bỏ reaction

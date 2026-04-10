@@ -7,14 +7,14 @@ export default function Settings() {
   const user = JSON.parse(localStorage.getItem('user')) || {};
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
+    localStorage.clear();
+
     const socket = socketService.getSocket();
     if (socket) {
         socket.disconnect();
     }
-    navigate('/login');
-  };
+    navigate('/login', { replace: true });
+};
 
   return (
     <div className="p-8 max-w-2xl mx-auto w-full h-full flex flex-col overflow-y-auto">

@@ -26,7 +26,7 @@ const Login = () => {
       // Khởi tạo connection Real-time
       socketService.getSocket();
 
-      navigate("/"); // Chuyển hướng về Dashboard sau khi đăng nhập
+      navigate("/", { replace: true });// Chuyển hướng về Dashboard sau khi đăng nhập
     } catch (err) {
       setError(err.response?.data?.message || 'Authentication Failed');
     } finally {
