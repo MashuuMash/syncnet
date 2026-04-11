@@ -3,25 +3,37 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 
 export default function MainLayout() {
-  const [isDark, setIsDark] = useState(localStorage.getItem('theme') === 'dark');
+  const [currentTheme, setCurrentTheme] = useState('Midnight Void');
 
   useEffect(() => {
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-    }
-  }, [isDark]);
+    // Hàm đồng bộ Theme
+    const syncTheme = () => {
+      const user = JSON.parse(localStorage.getItem('user')) || {};
+      const theme = user.theme || 'Classic Day';
+      setCurrentTheme(theme);
+
+      // Đặt CSS Variable
+      document.documentElement.setAttribute('data-theme', theme);
+
+      // Quy định nhóm Dark/Light
+      const lightThemes = ['Classic Day', 'Ocean Breeze', 'Sakura Blossom'];
+      if (lightThemes.includes(theme)) {
+        document.documentElement.classList.remove('dark');
+      } else {
+        document.documentElement.classList.add('dark');
+      }
+    };
+
+    syncTheme();
+    // Lắng nghe event custom (sẽ dispatch khi User chọn theme trong Settings)
+    window.addEventListener('theme_changed', syncTheme);
+    return () => window.removeEventListener('theme_changed', syncTheme);
+  }, []);
 
   return (
     <div className="flex min-h-screen bg-gray-50 dark:bg-cyber-bg transition-colors duration-300">
-      {/* Hiệu ứng Scanline từ bản cũ */}
       <div className="scanline" /> 
-      
-      <Sidebar isDark={isDark} toggleTheme={() => setIsDark(!isDark)} />
-      
+      <Sidebar />
       <main className="flex-1 h-screen overflow-hidden flex flex-col">
         <Outlet />
       </main>

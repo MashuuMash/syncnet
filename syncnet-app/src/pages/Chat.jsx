@@ -5,6 +5,7 @@ import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 import EmojiPicker from 'emoji-picker-react';
 import CallContainer from './call/CallContainer';
+import ProfilePopup from '../components/ProfilePopup';
 
 export default function Chat({ isArchiveMode = false }) {
   const location = useLocation();
@@ -13,6 +14,7 @@ export default function Chat({ isArchiveMode = false }) {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [showInfoSidebar, setShowInfoSidebar] = useState(false);
+  const [viewingProfileId, setViewingProfileId] = useState(null);
 
   const [popoverOpen, setPopoverOpen] = useState(null);
   const [showUnfriendModal, setShowUnfriendModal] = useState(false);
@@ -249,25 +251,25 @@ export default function Chat({ isArchiveMode = false }) {
             friendsData.forEach((f, idx) => { friendIndexMap[f._id] = idx; });
             const now = Date.now();
 
+            // Sắp xếp Chat ổn định dựa theo thời gian Timestamp tin nhắn cuối cùng hoặc thời điểm kết bạn
             const sortedContacts = filteredContacts.sort((a, b) => {
-                const hasConvA = !!convMap[a._id];
-                const hasConvB = !!convMap[b._id];
+                const timeA = convMap[a._id]?.time ? new Date(convMap[a._id].time).getTime() : 0;
+                const timeB = convMap[b._id]?.time ? new Date(convMap[b._id].time).getTime() : 0;
 
-                // Cả hai đều có tin nhắn → sắp xếp theo thời gian mới nhất
-                if (hasConvA && hasConvB) {
-                    return new Date(convMap[b._id].time).getTime() - new Date(convMap[a._id].time).getTime();
+                // Nếu ít nhất một trong hai có tin nhắn
+                if (timeA > 0 || timeB > 0) {
+                    if (timeA !== timeB) return timeB - timeA; // Mới nhất lên đầu
                 }
-                // Chỉ A có tin nhắn → A lên trước
-                if (hasConvA) return -1;
-                // Chỉ B có tin nhắn → B lên trước
-                if (hasConvB) return 1;
-                // Cả hai chưa nhắn tin → bạn được kết sau (index cao hơn) lên trước
+                
+                // Nếu cả 2 chưa có tin nhắn -> ai mới kết bạn (index cao) ưu tiên xếp trên (giống Messenger)
                 const idxA = friendIndexMap[a._id] ?? -1;
                 const idxB = friendIndexMap[b._id] ?? -1;
-                return idxB - idxA;
+                if (idxA !== idxB) return idxB - idxA;
+
+                return -1;
             }).map(c => ({
                 ...c,
-                lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : 'Nhắn tin ngay'),
+                lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : 'Hãy gửi lời chào đầu tiên!'),
                 lastTime: convMap[c._id]?.time ? formatTime(convMap[c._id].time) : ''
             }));
 
@@ -1267,7 +1269,11 @@ const saveCallMessage = async ({
                     <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md z-10 shrink-0">
                         <div className="flex items-center gap-3">
                             <div className="relative">
-                                <img src={selectedUser.avatar || 'https://via.placeholder.com/150'} className="w-10 h-10 rounded-full object-cover" />
+                                <img 
+                                    src={selectedUser.avatar || 'https://via.placeholder.com/150'} 
+                                    className="w-10 h-10 rounded-full object-cover cursor-pointer hover:opacity-80 transition"
+                                    onClick={() => setViewingProfileId(selectedUser._id)}
+                                />
                                 {!selectedUser.isGroup && selectedUser.isOnline && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 rounded-full border border-white"></span>}
                             </div>
                             <div>
@@ -1309,7 +1315,14 @@ const saveCallMessage = async ({
                                 <div key={msg._id} className={`flex flex-col ${isMyMsg ? 'items-end' : 'items-start'} group relative`}>
                                     {!isMyMsg && selectedUser.isGroup && <span className="text-[10px] text-gray-400 ml-10 mb-1">{senderName}</span>}
                                     <div className="flex items-end gap-2 max-w-[75%]">
-                                        {!isMyMsg && selectedUser.isGroup && <img src={senderAvatar} alt="avatar" className="w-8 h-8 rounded-full object-cover mb-1" />}
+                                        {!isMyMsg && selectedUser.isGroup && (
+                                            <img 
+                                                src={senderAvatar} 
+                                                alt="avatar" 
+                                                className="w-8 h-8 rounded-full object-cover mb-1 cursor-pointer hover:opacity-80 transition"
+                                                onClick={() => setViewingProfileId(senderIdStr)}
+                                            />
+                                        )}
                                         <div className={`p-3 rounded-2xl shadow-sm relative ${isMyMsg ? 'bg-primary text-white rounded-tr-none' : 'bg-gray-100 dark:bg-white/10 dark:text-white rounded-tl-none border dark:border-white/5'}`}>
                                             {isRevoked ? (
                                                 <p className="italic text-gray-400 text-sm">Message removed</p>
@@ -1728,6 +1741,18 @@ const saveCallMessage = async ({
             </div>
           </div>
         </div>
+      )}
+
+      {viewingProfileId && (
+          <ProfilePopup 
+              userId={viewingProfileId} 
+              onClose={() => setViewingProfileId(null)}
+              currentFriends={friends}
+              onChat={(user) => {
+                  setSelectedUser(user);
+                  setViewingProfileId(null);
+              }}
+          />
       )}
 
     </div>

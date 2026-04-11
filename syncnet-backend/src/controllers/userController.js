@@ -1,4 +1,5 @@
 const User = require('../models/User.schema');
+const bcrypt = require('bcryptjs');
 
 const getUsers = async (req, res) => {
     try {
@@ -23,7 +24,7 @@ const getMe = async (req, res) => {
     try {
         const user = await User.findById(req.user._id).select('-password');
         res.json(user);
-    } catch(e) { res.status(500).json({ message: "Server error" }); }
+    } catch (e) { res.status(500).json({ message: "Server error" }); }
 };
 
 // ✅ FIX IDPOTENT
@@ -175,8 +176,45 @@ const getChatPartners = async (req, res) => {
     }
 };
 
+const getUser = async (req, res) => {
+    try {
+        const targetUser = await User.findById(req.params.id).select('-password');
+        if (!targetUser) return res.status(404).json({ message: 'User not found' });
+        res.json(targetUser);
+    } catch (e) {
+        res.status(500).json({ message: 'Server error fetching user' });
+    }
+};
+
+const updateProfile = async (req, res) => {
+    try {
+        const { name, avatar, bio, theme, password } = req.body;
+        const updates = {};
+        
+        if (name && name.trim()) updates.name = name.trim();
+        if (avatar !== undefined) updates.avatar = avatar;
+        if (bio !== undefined) updates.bio = bio.trim();
+        if (theme) updates.theme = theme;
+        if (password && password.trim()) {
+            const salt = await bcrypt.genSalt(10);
+            updates.password = await bcrypt.hash(password.trim(), salt);
+        }
+        
+        const updatedUser = await User.findByIdAndUpdate(
+            req.user._id,
+            { $set: updates },
+            { new: true, select: '-password' }
+        );
+        res.json(updatedUser);
+    } catch (e) {
+        console.error("Lỗi updateProfile:", e);
+        res.status(500).json({ message: "Server error updating profile" });
+    }
+};
+
 module.exports = {
     getUsers,
+    getUser,
     getMe,
     getFriends,
     sendFriendRequest,
@@ -185,5 +223,6 @@ module.exports = {
     clearChat,
     archiveChat,
     unfriend,
-    getChatPartners
+    getChatPartners,
+    updateProfile
 };

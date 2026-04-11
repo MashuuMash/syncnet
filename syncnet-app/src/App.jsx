@@ -32,6 +32,12 @@ const ProtectedRoute = ({ children }) => {
 const PublicRoute = ({ children }) => {
   const token = localStorage.getItem('token')
 
+  useEffect(() => {
+    // Reset theme back to default (Classic Day) on Public pages like Login/Register
+    document.documentElement.setAttribute('data-theme', 'Classic Day');
+    document.documentElement.classList.remove('dark');
+  }, []);
+
   if (token) {
     return <Navigate to="/" replace />
   }

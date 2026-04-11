@@ -46,7 +46,16 @@ const userSchema = new mongoose.Schema(
             targetId: String,
             clearedAt: Date
         }],
-        archivedChats: [String]
+        archivedChats: [String],
+        bio: {
+            type: String,
+            default: '',
+            maxlength: 150
+        },
+        theme: {
+            type: String,
+            default: 'Classic Day'
+        }
     },
     {
         timestamps: true,

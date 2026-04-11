@@ -22,12 +22,12 @@ const SidebarItem = ({ to, icon: Icon, label, isCollapsed }) => {
   );
 };
 
-export default function Sidebar({ isDark, toggleTheme }) {
+export default function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const user = JSON.parse(localStorage.getItem('user')) || { name: 'You' };
 
   return (
-    <div className={`${isCollapsed ? 'w-20' : 'w-64'} transition-all duration-300 h-screen bg-white dark:bg-black border-r border-gray-200 dark:border-white/10 flex flex-col p-4 relative`}>
+    <div className={`${isCollapsed ? 'w-20' : 'w-64'} transition-all duration-300 h-screen bg-gray-50 dark:bg-cyber-bg border-r border-gray-200 dark:border-white/10 flex flex-col p-4 relative`}>
       
       {/* Collapse Toggle Button */}
       <button 
@@ -39,13 +39,10 @@ export default function Sidebar({ isDark, toggleTheme }) {
 
       <div className={`flex ${isCollapsed ? 'justify-center' : 'justify-between'} items-center mb-8 px-2`}>
         {!isCollapsed && (
-            <h2 className="text-2xl font-black tracking-tighter text-primary dark:text-cyber-green">
+            <h2 className="text-2xl font-black tracking-tighter text-primary">
             SYNCNET
             </h2>
         )}
-        <button onClick={toggleTheme} className="p-2 shrink-0 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors tooltip" title="Toggle Theme">
-          {isDark ? <Sun size={20} className="text-yellow-400" /> : <Moon size={20} />}
-        </button>
       </div>
 
       <nav className="flex-1 space-y-1">
