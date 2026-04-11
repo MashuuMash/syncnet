@@ -69,10 +69,13 @@ function App() {
 
     // Verify token với backend
     api.get('/users/me')
-      .then(() => {
+      .then((res) => {
+        localStorage.setItem('user', JSON.stringify(res.data))
+        window.dispatchEvent(new CustomEvent('theme_changed'))
         setIsCheckingAuth(false)
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("Lỗi JWT token:", err)
         localStorage.clear()
         navigate('/login', { replace: true })
       })
