@@ -4,11 +4,11 @@ const getUsers = async (req, res) => {
     try {
         const keyword = req.query.search
             ? {
-                  $or: [
-                      { name: { $regex: req.query.search, $options: 'i' } },
-                      { email: { $regex: req.query.search, $options: 'i' } },
-                  ],
-              }
+                $or: [
+                    { name: { $regex: req.query.search, $options: 'i' } },
+                    { email: { $regex: req.query.search, $options: 'i' } },
+                ],
+            }
             : {};
 
         const users = await User.find({ ...keyword, _id: { $ne: req.user._id } }).select('-password');
@@ -104,7 +104,7 @@ const getFriends = async (req, res) => {
     try {
         const user = await User.findById(req.user._id).populate('friends', '-password');
         res.json(user.friends);
-    } catch(e) {
+    } catch (e) {
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -119,7 +119,7 @@ const clearChat = async (req, res) => {
             $push: { clearedChats: { targetId: id, clearedAt: Date.now() } }
         });
         res.json({ message: "Chat cleared successfully" });
-    } catch(e) {
+    } catch (e) {
         res.status(500).json({ message: "Server error" });
     }
 };
@@ -161,7 +161,7 @@ const getChatPartners = async (req, res) => {
     try {
         const myId = req.user._id;
         const Message = require('../models/Message.schema');
-        
+
         const partnersSent = await Message.distinct('receiverId', { senderId: myId, receiverId: { $ne: null } });
         const partnersReceived = await Message.distinct('senderId', { receiverId: myId });
 

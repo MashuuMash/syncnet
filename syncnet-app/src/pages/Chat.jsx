@@ -25,8 +25,8 @@ export default function Chat({ isArchiveMode = false }) {
   const [selectedNewMembers, setSelectedNewMembers] = useState([]);
   const [isAddingMembers, setIsAddingMembers] = useState(false);
   const [sentRequests, setSentRequests] = useState(new Set());
-
-
+  const callStateRef = useRef(null);
+  const callTimeoutRef = useRef(null);
   const archiveChat = async (e, userId) => {
     e.stopPropagation();
     try {
@@ -121,6 +121,11 @@ export default function Chat({ isArchiveMode = false }) {
 
   const [callState, setCallState] = useState(null);
 // null | 'calling' | 'incoming' | 'in-call'
+  const callMetaRef = useRef({
+    clicker: false,
+    targetUserId: null,
+    accepted: false
+});
 
   const [incomingCall, setIncomingCall] = useState(null);
 
@@ -132,30 +137,57 @@ export default function Chat({ isArchiveMode = false }) {
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingCandidatesRef = useRef([]);
+  const ringtoneRef = useRef(
+    new Audio(window.location.origin + '/sounds/ringtone.mp3')
+    );
+
+  const ringbackRef = useRef(
+    new Audio(window.location.origin + '/sounds/ringback.mp3')
+    );
+  useEffect(() => {
+    callStateRef.current = callState;
+    }, [callState]);
   // Init Contacts Sideba  // 1. Initial Listeners (Incoming Calls)
   useEffect(() => {
     const handleIncoming = (e) => {
       const { from, offer, isVideo } = e.detail;
+      if (callStateRef.current) {
+        const socket = socketService.getSocket();
+
+        socket.emit('call:end', {
+            to: from,
+            rejected: true,
+            busy: true
+        });
+
+        return;
+        }
+      ringtoneRef.current.loop = true;
+      ringtoneRef.current.play().catch(() => {});
+      callMetaRef.current = {
+        clicker: false,
+        targetUserId: from,
+        accepted: false,
+        remoteEnd: false,
+        rejected: false
+        };
       setIncomingCall({ from, offer, isVideo });
       setCallType(isVideo ? 'video' : 'audio');
       setCallState('incoming');
     };
 
     const handleCallEnd = (e) => {
-      const { rejected } = e.detail || {};
-      const duration = callStartTimeRef.current ? Math.floor((Date.now() - callStartTimeRef.current) / 1000) : 0;
-      cleanupCall();
-      if (!callSavedRef.current) {
-        callSavedRef.current = true;
-        saveCallMessage({
-          status: rejected ? 'rejected' : (duration === 0 ? 'missed' : 'ended'),
-          duration,
-          direction: 'incoming',
-          targetUserId: incomingCall?.from || selectedUserRef.current?._id
-        });
-      }
-      callStartTimeRef.current = null;
-    };
+  const { rejected } = e.detail || {};
+
+  callMetaRef.current.remoteEnd = true;
+
+  if (rejected) {
+    setCallStatus('rejected');
+  }
+
+  // ❗ KHÔNG cleanup ở đây
+  endCall();
+};
 
     window.addEventListener('incoming_call', handleIncoming);
     window.addEventListener('call_end', handleCallEnd);
@@ -400,6 +432,79 @@ export default function Chat({ isArchiveMode = false }) {
     };
     
     socket.on('receive_message', handleReceive);
+        // ===== CALL SIGNALING LISTENERS =====
+
+    // nhận answer từ receiver
+    socket.on('call:answer', async ({ answer }) => {
+    const peer = peerRef.current;
+    if (!peer) return;
+
+    await peer.setRemoteDescription(new RTCSessionDescription(answer));
+
+    // add ICE pending
+    pendingCandidatesRef.current.forEach(async c => {
+        await peer.addIceCandidate(new RTCIceCandidate(c));
+    });
+    pendingCandidatesRef.current = [];
+    callMetaRef.current.accepted = true;
+    // QUAN TRỌNG: chuyển state
+    setCallState('in-call');
+    setCallStatus('in-call');
+    ringbackRef.current.pause();
+    ringbackRef.current.currentTime = 0;
+    });
+
+    // nhận ICE
+    socket.on('call:ice', async ({ candidate }) => {
+    const peer = peerRef.current;
+    if (!peer) return;
+
+    if (peer.remoteDescription) {
+        await peer.addIceCandidate(new RTCIceCandidate(candidate));
+    } else {
+        pendingCandidatesRef.current.push(candidate);
+    }
+    });
+
+    // ===== CALL END (CRITICAL FIX) =====
+    /*socket.on('call:end', ({ rejected, busy }) => {
+    console.log("call:end received", { rejected, busy });
+
+    // Nếu đang là caller
+    if (callMetaRef.current.clicker) {
+        // đánh dấu trạng thái
+        if (callSavedRef.current) {
+            cleanupCall();
+            return;
+            }
+        if (rejected) {
+        setCallStatus('rejected');
+        }
+
+        // QUAN TRỌNG: trigger endCall()
+        endCall();
+    } else {
+        // receiver chỉ cleanup
+        cleanupCall();
+    }*/
+    socket.on('call:end', ({ rejected, busy }) => {
+    console.log("call:end received", { rejected, busy });
+    callMetaRef.current.remoteEnd = true;
+    // Nếu đang là caller
+    /*if (callSavedRef.current) {
+        cleanupCall();
+        return;
+    }*/
+    
+    if (rejected) {
+        callMetaRef.current.rejected = true;
+        setCallStatus('rejected');
+    }
+
+    // QUAN TRỌNG: LUÔN endCall()
+    endCall();
+   
+    });
     socket.on('messages_seen', handleSeen);
     socket.on('user_status_change', handlePresence);
     socket.on('online_users', handleOnlineUsers);
@@ -786,12 +891,32 @@ const startCall = async (isVideo = false) => {
       offer,
       isVideo
     });
+    ringbackRef.current.loop = true;
+    ringbackRef.current.play().catch(() => {});
 
     setCallState('calling');
     setCallType(isVideo ? 'video' : 'audio');
+    callMetaRef.current = {
+        clicker: true, 
+        targetUserId: selectedUser._id,
+        accepted: false,
+        remoteEnd: false,
+        rejected: false
+    };
     callStartTimeRef.current = Date.now();
     callSavedRef.current = false;        // ← SỬA LỖI Ở ĐÂY
+    // CLEAR timeout cũ trước
+    if (callTimeoutRef.current) {
+    clearTimeout(callTimeoutRef.current);
+    }
 
+    // tạo timeout mới
+    callTimeoutRef.current = setTimeout(() => {
+    if (callStateRef.current === 'calling') {
+        callMetaRef.current.endedBy = 'timeout';
+        endCall();
+    }
+    }, 10000);
   } catch (err) {
     console.error("Start call failed:", err);
   }
@@ -858,10 +983,17 @@ stream.getAudioTracks().forEach(track => {
     to: incomingCall.from,
     answer
   });
-
+  // STOP RINGTONE (receiver)
+  callMetaRef.current.accepted = true;
+  ringtoneRef.current.pause();
+  ringtoneRef.current.currentTime = 0;
   setCallState('in-call');
   setCallStatus('in-call');
   callStartTimeRef.current = Date.now();
+  if (callTimeoutRef.current) {
+    clearTimeout(callTimeoutRef.current);
+    callTimeoutRef.current = null;
+    }
 };
 const cleanupCall = () => {
   peerRef.current?.close();
@@ -875,49 +1007,105 @@ const cleanupCall = () => {
   setCallState(null);
   setIncomingCall(null);
   setCallType(null);           // ← thêm dòng này
-  callSavedRef.current = false;
+  //callSavedRef.current = false;
+  ringtoneRef.current.pause();
+  ringtoneRef.current.currentTime = 0;
+
+  ringbackRef.current.pause();
+  ringbackRef.current.currentTime = 0;
+  if (callTimeoutRef.current) {
+    clearTimeout(callTimeoutRef.current);
+    callTimeoutRef.current = null;
+    }
 };
 
 const endCall = () => {
   const socket = socketService.getSocket();
 
-  socket.emit('call:end', {
-    to: selectedUser._id
-  });
+  //CHỈ RETURN nếu ĐÃ SAVE TRƯỚC ĐÓ
+  if (callSavedRef.current) {
+    cleanupCall();
+    return;
+  }
 
-  cleanupCall();
+  // emit signal (1 lần)
+  if (!callMetaRef.current.remoteEnd) {
+    socket.emit('call:end', {
+      to: callMetaRef.current.targetUserId
+    });
+  }
 
   const duration = callStartTimeRef.current
     ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
     : 0;
-  if (!callSavedRef.current) {
-  callSavedRef.current = true;
-  saveCallMessage({
-    status: duration === 0 ? 'missed' : 'ended',
-    duration,
-    direction: 'outgoing',           // ← rõ ràng
-    targetUserId: selectedUser?._id
-  });
+
+  let status = 'ended';
+
+  const { accepted, rejected} = callMetaRef.current;
+
+  // ===== LOGIC STATUS =====
+  /*if (!accepted) {
+    status = 'missed';
+  }
+
+  if (remoteEnd && callStatus === 'rejected') {
+    status = 'rejected';
+  }
+
+  if (accepted && remoteEnd) {
+    status = 'ended';
+  }*/
+  /*if (!accepted) {
+  if (remoteEnd && callStatus === 'rejected') {
+    status = 'rejected'; // receiver từ chối
+  } else {
+    status = 'missed';   // timeout hoặc caller tự end
+  }
+    else {
+  status = 'ended';
 }
-  
-  callStartTimeRef.current = null; 
+}*/
+
+
+// CASE 2: ĐÃ ACCEPT → luôn là ended
+  if (!accepted) {
+  if (rejected) {
+    status = 'rejected';
+  } else {
+    status = 'missed';
+  }
+} else {
+  status = 'ended';
+}
+
+  // ===== SAVE (QUAN TRỌNG) =====
+  if (callMetaRef.current.clicker && !callSavedRef.current) {
+    callSavedRef.current = true;
+
+    saveCallMessage({
+      status,
+      duration: status === 'ended' ? duration : 0,
+      targetUserId: callMetaRef.current.targetUserId
+    });
+  }
+
+  // cleanup LUÔN ở CUỐI
+  cleanupCall();
+  callStartTimeRef.current = null;
 };
 const saveCallMessage = async ({ 
   status = 'ended', 
   duration = 0, 
-  direction = 'outgoing', 
   targetUserId 
 }) => {
   try {
-    const receiverId = targetUserId || incomingCall?.from || selectedUser?._id;
-
-    if (!receiverId) {
-      console.warn("saveCallMessage: Không tìm thấy receiverId");
+    if (!targetUserId) {
+      console.error("Missing targetUserId");
       return;
     }
 
     const payload = {
-      receiverId,
+      receiverId: targetUserId,
       messageType: 'call',
       content: '',
       fileType: null,
@@ -925,33 +1113,24 @@ const saveCallMessage = async ({
       fileName: null,
       callData: {
         type: callType || 'audio',
-        status: status || 'ended',
+        status,
         duration: Number(duration) || 0,
-        direction: direction
+        direction: 'outgoing'
       }
     };
 
     const res = await api.post('/messages', payload);
 
-    console.log("Call message saved successfully:", res.data._id);
+    const socket = socketService.getSocket();
+    socket?.emit('send_message', res.data);
 
-    // Kiểm tra xem có phải đang ở đúng cuộc trò chuyện không
-    const isCurrentChat = 
-      selectedUser?._id === receiverId || 
-      (incomingCall?.from === receiverId);
-
-    if (isCurrentChat) {
-      setMessages(prev => {
-        // Tránh duplicate
-        const alreadyExists = prev.some(m => m._id === res.data._id);
-        if (alreadyExists) return prev;
-
-        return [...prev, res.data];
-      });
-    }
+    setMessages(prev => {
+      if (prev.some(m => m._id === res.data._id)) return prev;
+      return [...prev, res.data];
+    });
 
   } catch (err) {
-    console.error("CALL MESSAGE ERROR:", err.response?.data || err.message || err);
+    console.error("CALL MESSAGE ERROR:", err);
   }
 };
 
@@ -1140,15 +1319,29 @@ const saveCallMessage = async ({
                                                     {msg.fileType?.startsWith('video') && <video controls src={msg.fileUrl} className="rounded-xl mb-2 max-h-64" />}
                                                     {msg.fileType === 'audio' && <audio controls src={msg.fileUrl} className="mb-2" />}
                                                     {msg.fileType === 'file' && <a href={msg.fileUrl} target="_blank" className="text-blue-500 underline flex items-center gap-1 font-bold text-xs"><Paperclip size={14}/> {msg.fileName}</a>}
-                                                    {msg.messageType === 'call' && msg.callData && (
-                                                        <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2">
-                                                            <Phone size={14} />
-                                                            <div>
-                                                                <p>{msg.callData.direction === 'outgoing' ? 'Cuộc gọi đi' : 'Cuộc gọi đến'}</p>
-                                                                <p className="opacity-50">{msg.callData.status === 'missed' ? 'Nhỡ' : (msg.callData.status === 'rejected' ? 'Từ chối' : `${Math.floor((msg.callData.duration || 0) / 60)}p ${ (msg.callData.duration || 0) % 60 }s`)}</p>
+                                                    {msg.messageType === 'call' && msg.callData && (() => {
+                                                        const isCaller = senderIdStr === currentUser._id;
+
+                                                        return (
+                                                            <div className="bg-blue-500/10 dark:bg-blue-500/20 p-3 rounded-xl text-[11px] font-black uppercase tracking-widest flex items-center gap-2">
+                                                                <Phone size={14} />
+                                                                <div>
+                                                                    <p>
+                                                                        {isCaller ? 'Cuộc gọi đi' : 'Cuộc gọi đến'}
+                                                                    </p>
+
+                                                                    <p className="opacity-50">
+                                                                        {msg.callData.status === 'missed'
+                                                                            ? (isCaller ? 'Không bắt máy' : 'Nhỡ')
+                                                                            : msg.callData.status === 'rejected'
+                                                                                ? 'Từ chối'
+                                                                                : `${Math.floor((msg.callData.duration || 0) / 60)}p ${(msg.callData.duration || 0) % 60}s`
+                                                                        }
+                                                                    </p>
+                                                                </div>
                                                             </div>
-                                                        </div>
-                                                    )}
+                                                        );
+                                                    })()}
                                                     {msg.content && <p className="text-sm whitespace-pre-wrap">{msg.content}</p>}
                                                 </>
                                             )}
@@ -1501,13 +1694,32 @@ const saveCallMessage = async ({
               <button 
                 onClick={() => { 
                     const socket = socketService.getSocket(); 
-                    socket.emit('call:end', { to: incomingCall.from, rejected: true }); 
-                    if (!callSavedRef.current) { 
+                    //callMetaRef.current.endedBy = 'receiver';
+                    
+                    socket.emit('call:end', { 
+                        to: incomingCall.from, 
+                        rejected: true 
+                    });
+
+                    /*if (!callSavedRef.current) { 
                         callSavedRef.current = true; 
-                        saveCallMessage({ status: 'rejected', duration: 0, direction: 'incoming', targetUserId: incomingCall.from }); 
-                    } 
-                    setCallState(null); 
-                    setIncomingCall(null); 
+                        
+
+                        saveCallMessage({ 
+                            status: 'rejected', 
+                            duration: 0, 
+                            direction: 'outgoing', // FIX
+                            targetUserId: incomingCall.from 
+                        }); 
+                    } */
+
+                    //setCallState(null); 
+                    //setIncomingCall(null); 
+                    callMetaRef.current.remoteEnd = false;
+                    callMetaRef.current.accepted = false;
+                    setCallStatus('rejected');
+                    //cleanupCall();
+                    endCall();
                 }} 
                 className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"
               >
@@ -1521,4 +1733,3 @@ const saveCallMessage = async ({
     </div>
   );
 }
-
