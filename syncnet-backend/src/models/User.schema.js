@@ -55,6 +55,10 @@ const userSchema = new mongoose.Schema(
         theme: {
             type: String,
             default: 'Classic Day'
+        },
+        hideOnlineStatus: {
+            type: Boolean,
+            default: false
         }
     },
     {

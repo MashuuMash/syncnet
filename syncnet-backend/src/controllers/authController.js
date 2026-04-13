@@ -39,6 +39,7 @@ const registerUser = async (req, res) => {
                 avatar: user.avatar,
                 theme: user.theme,
                 bio: user.bio,
+                hideOnlineStatus: user.hideOnlineStatus,
                 token: generateToken(user._id),
             });
         } else {
@@ -67,6 +68,7 @@ const authUser = async (req, res) => {
                 avatar: user.avatar,
                 theme: user.theme,
                 bio: user.bio,
+                hideOnlineStatus: user.hideOnlineStatus,
                 token: generateToken(user._id),
             });
         } else {

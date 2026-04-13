@@ -18,9 +18,11 @@ export default function Settings() {
   const fileInputRef = useRef(null);
 
   // Form states for Privacy
+  const [oldPassword, setOldPassword] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [hideOnlineStatus, setHideOnlineStatus] = useState(user.hideOnlineStatus || false);
 
   useEffect(() => {
     // Optionally fetch /users/me to get fresh data
@@ -64,13 +66,19 @@ export default function Settings() {
 
   const handleSaveProfile = async () => {
     if (activeTab === 'privacy') {
-        if (!password || password !== confirmPassword) {
-            setPasswordError('Mật khẩu không khớp hoặc bị trống!');
-            return;
-        }
-        if (password.length < 6) {
-            setPasswordError('Mật khẩu phải chứa ít nhất 6 ký tự!');
-            return;
+        if (password) {
+            if (!oldPassword) {
+                setPasswordError('Vui lòng nhập mật khẩu hiện tại!');
+                return;
+            }
+            if (password !== confirmPassword) {
+                setPasswordError('Mật khẩu mới không khớp!');
+                return;
+            }
+            if (password.length < 6) {
+                setPasswordError('Mật khẩu phải chứa ít nhất 6 ký tự!');
+                return;
+            }
         }
         setPasswordError('');
     }
@@ -78,7 +86,7 @@ export default function Settings() {
     try {
         setIsUpdating(true);
         const payload = activeTab === 'privacy'
-            ? { password }
+            ? { password, oldPassword, hideOnlineStatus }
             : { name, bio, avatar: avatarPreview };
 
         const res = await api.put('/users/profile', payload);
@@ -88,12 +96,17 @@ export default function Settings() {
         setTimeout(() => setShowSuccess(false), 3000);
 
         if (activeTab === 'privacy') {
+            setOldPassword('');
             setPassword('');
             setConfirmPassword('');
         }
     } catch (err) {
         console.error('Lỗi update profile:', err);
-        alert('Cập nhật thất bại!');
+        if (err.response?.data?.message) {
+            setPasswordError(err.response.data.message);
+        } else {
+            alert('Cập nhật thất bại!');
+        }
     } finally {
         setIsUpdating(false);
     }
@@ -290,12 +303,43 @@ export default function Settings() {
 
                           <div className="bg-white dark:bg-surface-dark border border-gray-100 dark:border-white/5 rounded-3xl p-8 shadow-sm">
                               <h4 className="font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
+                                  Ghost Mode
+                              </h4>
+                              <div className="flex items-center justify-between bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-4">
+                                  <div>
+                                      <p className="text-sm font-bold dark:text-white text-gray-900">Hide Online Status</p>
+                                      <p className="text-xs text-gray-500 mt-1">If enabled, you will appear offline to everyone, even when you are active.</p>
+                                  </div>
+                                  
+                                  {/* Toggle Switch */}
+                                  <button 
+                                      onClick={() => setHideOnlineStatus(!hideOnlineStatus)}
+                                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-[#1a1a1a] ${hideOnlineStatus ? 'bg-primary' : 'bg-gray-200 dark:bg-white/10'}`}
+                                  >
+                                      <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${hideOnlineStatus ? 'translate-x-6' : 'translate-x-1'}`} />
+                                  </button>
+                              </div>
+                          </div>
+
+                          <div className="bg-white dark:bg-surface-dark border border-gray-100 dark:border-white/5 rounded-3xl p-8 shadow-sm">
+                              <h4 className="font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
                                   <Lock size={18} className="text-primary" /> Change Password
                               </h4>
                               
                               <div className="space-y-5">
                                   <div>
-                                      <label className="block text-xs font-black uppercase text-gray-500 dark:text-gray-400 tracking-wider mb-2">New Password</label>
+                                      <label className="block text-xs font-black uppercase text-gray-500 dark:text-gray-400 tracking-wider mb-2">Current Password</label>
+                                      <input 
+                                          type="password" 
+                                          value={oldPassword}
+                                          onChange={(e) => setOldPassword(e.target.value)}
+                                          placeholder="Enter your current password"
+                                          className="w-full bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-3 text-gray-900 dark:text-white font-medium focus:ring-2 focus:ring-primary focus:border-transparent outline-none transition-all"
+                                      />
+                                  </div>
+                                  <div className="border-t border-gray-100 dark:border-white/5 my-4"></div>
+                                  <div>
+                                      <label className="block text-xs font-black uppercase text-gray-500 dark:text-gray-400 tracking-wider mb-2">New Password (Optional)</label>
                                       <input 
                                           type="password" 
                                           value={password}
@@ -323,13 +367,13 @@ export default function Settings() {
                                   <button 
                                       onClick={handleSaveProfile}
                                       disabled={isUpdating}
-                                      className="px-6 py-2.5 bg-primary hover:bg-primary-hover text-white rounded-xl font-bold shadow-lg shadow-primary/25 transition-all active:scale-95 flex items-center gap-2 disabled:opacity-70 disabled:active:scale-100"
+                                      className="px-6 py-2.5 bg-primary hover:bg-primary/90 text-white rounded-xl font-bold shadow-lg shadow-primary/25 transition-all active:scale-95 flex items-center gap-2 disabled:opacity-70 disabled:active:scale-100"
                                   >
-                                      {isUpdating ? <><Loader2 size={16} className="animate-spin" /> Saving...</> : 'Update Password'}
+                                      {isUpdating ? <><Loader2 size={16} className="animate-spin" /> Saving...</> : 'Save Privacy Changes'}
                                   </button>
                                   {showSuccess && (
                                       <span className="flex items-center gap-1.5 text-sm font-bold text-green-500 animate-in slide-in-from-left fade-in">
-                                          <CheckCircle2 size={16} /> Password Updated
+                                          <CheckCircle2 size={16} /> Privacy Updated
                                       </span>
                                   )}
                               </div>

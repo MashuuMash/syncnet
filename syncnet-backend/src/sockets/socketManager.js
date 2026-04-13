@@ -24,15 +24,20 @@ const handleSockets = (io) => {
         const userId = socket.user._id;
         console.log(`User connected: ${userId} (Socket: ${socket.id})`);
 
-        // Update user status
-        await User.findByIdAndUpdate(userId, { isOnline: true });
+        // Update user status only if they don't hide it
+        if (!socket.user.hideOnlineStatus) {
+            await User.findByIdAndUpdate(userId, { isOnline: true });
+        }
+        
         // Emit current state for connected user
-        const onlineUsers = await User.find({ isOnline: true }).select('_id');
+        const onlineUsers = await User.find({ isOnline: true, hideOnlineStatus: false }).select('_id');
 
         socket.emit('online_users', onlineUsers.map(u => u._id.toString()));
 
         // Broadcast presence
-        io.emit('user_status_change', { userId, isOnline: true });
+        if (!socket.user.hideOnlineStatus) {
+            io.emit('user_status_change', { userId, isOnline: true });
+        }
         // Trong io.on('connection')
         socket.on('toggle_reaction', ({ messageId, emoji }) => {
             // Có thể xử lý thêm nếu cần
@@ -73,7 +78,10 @@ const handleSockets = (io) => {
         socket.on('disconnect', async () => {
             console.log(`User disconnected: ${userId} (Socket: ${socket.id})`);
             await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: Date.now() });
-            io.emit('user_status_change', { userId, isOnline: false });
+            
+            if (!socket.user.hideOnlineStatus) {
+                io.emit('user_status_change', { userId, isOnline: false });
+            }
         });
         socket.on('send_message', (msg) => {
         const senderId = socket.user._id.toString();

@@ -188,14 +188,42 @@ const getUser = async (req, res) => {
 
 const updateProfile = async (req, res) => {
     try {
-        const { name, avatar, bio, theme, password } = req.body;
+        const { name, avatar, bio, theme, password, oldPassword, hideOnlineStatus } = req.body;
         const updates = {};
         
         if (name && name.trim()) updates.name = name.trim();
         if (avatar !== undefined) updates.avatar = avatar;
         if (bio !== undefined) updates.bio = bio.trim();
         if (theme) updates.theme = theme;
+        if (hideOnlineStatus !== undefined) {
+            updates.hideOnlineStatus = hideOnlineStatus;
+            if (hideOnlineStatus) {
+                updates.isOnline = false; // Tắt trạng thái online ngay lập tức trên DB
+                
+                // Báo cho mọi người biết mình đã offline (do bật Ghost mode)
+                if (req.io) {
+                    req.io.emit('user_status_change', { userId: req.user._id, isOnline: false });
+                }
+            } else {
+                updates.isOnline = true; // Bật lại thì sáng đèn luôn
+                if (req.io) {
+                    req.io.emit('user_status_change', { userId: req.user._id, isOnline: true });
+                }
+            }
+        }
+
         if (password && password.trim()) {
+            if (!oldPassword) {
+                return res.status(400).json({ message: "Vui lòng nhập mật khẩu cũ để xác thực." });
+            }
+
+            const currentUser = await User.findById(req.user._id).select('+password');
+            const isMatch = await bcrypt.compare(oldPassword, currentUser.password);
+            
+            if (!isMatch) {
+                return res.status(401).json({ message: "Mật khẩu cũ không chính xác." });
+            }
+
             const salt = await bcrypt.genSalt(10);
             updates.password = await bcrypt.hash(password.trim(), salt);
         }
