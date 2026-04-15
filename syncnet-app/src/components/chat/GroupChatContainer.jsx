@@ -12,10 +12,18 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
   const [showInfoSidebar, setShowInfoSidebar] = useState(false);
   const [typingUsers, setTypingUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [partnerTyping, setPartnerTyping] = useState(false);
   
   const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
   const processedMessagesRef = useRef(new Set());
   const messagesEndRef = useRef(null);
+  const selectedGroupRef = useRef(null);
+  const typingTimeoutRef = useRef(null);
+  const typingRef = useRef(false);
+
+  useEffect(() => {
+    selectedGroupRef.current = group;
+  }, [group]);
 
   // Load messages and members
   useEffect(() => {
@@ -41,12 +49,12 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
     fetchData();
   }, [group?._id]);
 
-  // Auto scroll to bottom when new messages arrive
+  // Auto scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  // Socket listeners
+  // Socket listeners - MATCHING Chat.jsx EXACTLY
   useEffect(() => {
     const socket = socketService.getSocket();
     if (!socket || !group?._id) return;
@@ -54,173 +62,159 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
     // Join group room
     socket.emit('join_room', group._id);
 
-    // Handle incoming messages
     const handleReceiveMessage = (msg) => {
-      // Only process messages for this group
-      if (msg.groupId !== group._id) return;
-      
-      // Deduplicate messages
-      if (processedMessagesRef.current.has(msg._id)) return;
-      processedMessagesRef.current.add(msg._id);
-      
-      setMessages(prev => {
-        if (prev.some(m => m._id === msg._id)) return prev;
-        return [...prev, msg];
-      });
-      
-      // Mark as seen if not sent by current user
-      if (msg.senderId !== currentUser._id) {
-        socket.emit('mark_group_seen', { groupId: group._id });
-      }
-    };
-
-    // Handle typing indicators
-    const handleTyping = ({ groupId, userId, userName }) => {
-      if (groupId === group._id && userId !== currentUser._id) {
-        setTypingUsers(prev => {
-          if (prev.some(u => u.userId === userId)) return prev;
-          return [...prev, { userId, userName }];
-        });
+      if (!processedMessagesRef.current.has(msg._id)) {
+        processedMessagesRef.current.add(msg._id);
         
-        // Auto-remove after 1.5 seconds of no typing
-        setTimeout(() => {
-          setTypingUsers(prev => prev.filter(u => u.userId !== userId));
-        }, 1500);
+        setMessages(prev => {
+          if (prev.some(m => m._id === msg._id)) return prev;
+          return [...prev, msg];
+        });
       }
     };
 
-    const handleStopTyping = ({ groupId, userId }) => {
-      if (groupId === group._id) {
-        setTypingUsers(prev => prev.filter(u => u.userId !== userId));
+    // Handle typing - SAME as Chat.jsx
+    const handleTyping = ({ userId, groupId }) => {
+      const currentGroup = selectedGroupRef.current;
+      if (currentGroup && groupId === currentGroup._id && userId !== currentUser._id) {
+        setPartnerTyping(true);
       }
     };
 
-    // Handle message deletions
-    const handleMessageDeleted = ({ messageId, groupId, type }) => {
-      if (groupId === group._id) {
-        if (type === 'all') {
-          setMessages(prev => prev.map(m => 
-            m._id === messageId 
-              ? { ...m, isDeleted: true, content: null, fileUrl: null, fileType: 'text', fileName: null }
-              : m
-          ));
-        } else {
-          setMessages(prev => prev.filter(m => m._id !== messageId));
-        }
+    const handleStopTyping = ({ userId, groupId }) => {
+      const currentGroup = selectedGroupRef.current;
+      if (currentGroup && groupId === currentGroup._id) {
+        setPartnerTyping(false);
       }
     };
 
-    // Handle reactions
-    const handleReactionUpdate = (payload) => {
-      if (payload.groupId === group._id) {
-        setMessages(prev => prev.map(msg => 
-          msg._id === payload.messageId 
-            ? { ...msg, reactions: payload.reactions || [] } 
-            : msg
+    // Handle message deletions - SAME as Chat.jsx
+    const handleMessageDeleted = ({ messageId, type, userId }) => {
+      if (type === 'me' && userId === currentUser._id) {
+        setMessages(prev => prev.filter(m => m._id !== messageId));
+      } else if (type === 'all') {
+        setMessages(prev => prev.map(m => 
+          m._id === messageId 
+            ? { ...m, isDeleted: true, content: null, fileUrl: null, fileType: 'text', fileName: null }
+            : m
         ));
       }
     };
 
-    // Handle group updates (rename, member changes)
-    const handleGroupUpdated = (updatedGroup) => {
-      if (updatedGroup._id === group._id) {
-        setGroupMembers(updatedGroup.members || []);
-        onGroupUpdate?.(updatedGroup);
-      }
+    // Handle reactions - SAME as Chat.jsx
+    const handleReactionUpdate = (payload) => {
+      setMessages(prev => prev.map(msg => 
+        msg._id === payload.messageId 
+          ? { ...msg, reactions: payload.reactions || [] } 
+          : msg
+      ));
     };
 
-    // Register socket events
+    // Register events - SAME event names as Chat.jsx
     socket.on('receive_message', handleReceiveMessage);
-    socket.on('group_typing', handleTyping);
-    socket.on('group_stop_typing', handleStopTyping);
-    socket.on('group_message_deleted', handleMessageDeleted);
+    socket.on('user_typing', handleTyping);
+    socket.on('user_stop_typing', handleStopTyping);
+    socket.on('message_deleted', handleMessageDeleted);
     socket.on('message_reaction', handleReactionUpdate);
-    socket.on('group_updated', handleGroupUpdated);
 
-    // Cleanup
     return () => {
       socket.off('receive_message', handleReceiveMessage);
-      socket.off('group_typing', handleTyping);
-      socket.off('group_stop_typing', handleStopTyping);
-      socket.off('group_message_deleted', handleMessageDeleted);
+      socket.off('user_typing', handleTyping);
+      socket.off('user_stop_typing', handleStopTyping);
+      socket.off('message_deleted', handleMessageDeleted);
       socket.off('message_reaction', handleReactionUpdate);
-      socket.off('group_updated', handleGroupUpdated);
       socket.emit('leave_room', group._id);
     };
-  }, [group?._id, currentUser._id, onGroupUpdate]);
+  }, [group?._id, currentUser._id]);
 
-  // Send message with text and/or files
-  const handleSendMessage = async (content, files = []) => {
-    const socket = socketService.getSocket();
-    
-    try {
-      // Send text message
-      if (content.trim()) {
-        const res = await api.post('/messages', {
-          content: content.trim(),
-          groupId: group._id
-        });
-        
-        setMessages(prev => [...prev, res.data]);
-        socket?.emit('send_message', res.data);
-      }
-      
-      // Send files
-      if (files.length > 0) {
-        const formData = new FormData();
-        files.forEach(file => formData.append('files', file));
-        
-        const uploadRes = await api.post('/upload', formData);
-        
-        for (const fileData of uploadRes.data.files) {
-          const res = await api.post('/messages', {
-            content: '',
-            fileUrl: fileData.url,
-            fileType: fileData.fileType || fileData.mimetype,
-            fileName: fileData.fileName,
-            groupId: group._id
-          });
-          
-          setMessages(prev => [...prev, res.data]);
-          socket?.emit('send_message', res.data);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to send message:', err);
-    }
-  };
-
-  // Handle typing indicator
-  const typingTimeoutRef = useRef(null);
-  const typingRef = useRef(false);
-  
+  // Handle typing - EXACTLY like Chat.jsx
   const handleTypingStart = () => {
     const socket = socketService.getSocket();
     if (!socket || !group?._id) return;
     
-    // Only emit once when typing starts
     if (!typingRef.current) {
       typingRef.current = true;
-      socket.emit('group_typing', { 
-        groupId: group._id,
-        userName: currentUser.name 
-      });
+      socket.emit('typing', { groupId: group._id });
     }
     
-    // Reset timeout
     clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
       typingRef.current = false;
-      socket.emit('group_stop_typing', { groupId: group._id });
+      socket.emit('stop_typing', { groupId: group._id });
     }, 1000);
   };
 
-  // Delete message
+  // Send message - EXACTLY like Chat.jsx
+// Send message - FIXED file type detection
+const handleSendMessage = async (content, files = []) => {
+  const socket = socketService.getSocket();
+  
+  try {
+    // Send text message
+    if (content.trim()) {
+      const payload = {
+        content: content.trim(),
+        groupId: group._id
+      };
+      
+      const res = await api.post('/messages', payload);
+      setMessages(prev => {
+        if (prev.some(m => m._id === res.data._id)) return prev;
+        return [...prev, res.data];
+      });
+      socket?.emit('send_message', res.data);
+    }
+    
+    // Send files - FIXED: detect file type from original file
+    if (files.length > 0) {
+      const formData = new FormData();
+      files.forEach(file => formData.append('files', file));
+      
+      const uploadRes = await api.post('/upload', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      
+      const uploadedFiles = uploadRes.data.files;
+      
+      for (let i = 0; i < uploadedFiles.length; i++) {
+        const fileData = uploadedFiles[i];
+        const originalFile = files[i]; // Get the original file to detect type
+        
+        // Detect file type from the ORIGINAL file object
+        let fileType = 'file';
+        if (originalFile.type.startsWith('image/')) fileType = 'image';
+        else if (originalFile.type.startsWith('video/')) fileType = 'video';
+        else if (originalFile.type.startsWith('audio/')) fileType = 'audio';
+        
+        console.log('Original file type:', originalFile.type, '-> Detected:', fileType);
+        
+        const payload = {
+          content: '',
+          fileUrl: fileData.url,
+          fileType: fileType,  // Use detected fileType from original file
+          fileName: fileData.fileName || originalFile.name,
+          groupId: group._id
+        };
+        
+        const res = await api.post('/messages', payload);
+        
+        setMessages(prev => {
+          if (prev.some(m => m._id === res.data._id)) return prev;
+          return [...prev, res.data];
+        });
+        socket?.emit('send_message', res.data);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to send message:', err);
+  }
+};
+
+  // Delete message - EXACTLY like Chat.jsx
   const handleDeleteMessage = async (messageId, deleteForEveryone = false) => {
     try {
       if (deleteForEveryone) {
         await api.delete(`/messages/${messageId}/all`);
-        // Optimistic update
         setMessages(prev => prev.map(m => 
           m._id === messageId 
             ? { ...m, isDeleted: true, content: null, fileUrl: null, fileType: 'text', fileName: null }
@@ -232,33 +226,21 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
       }
     } catch (err) {
       console.error('Failed to delete message:', err);
-      // Reload messages on error
       const res = await api.get(`/messages/group/${group._id}`);
       setMessages(res.data);
     }
   };
 
-  // Handle reactions
+  // Handle reactions - EXACTLY like Chat.jsx
   const handleReaction = async (messageId, emoji) => {
     try {
       const res = await api.put(`/messages/${messageId}/reaction`, { emoji });
       
-      // Update messages with new reactions
       setMessages(prev => prev.map(msg => 
         msg._id === messageId 
           ? { ...msg, reactions: res.data.reactions || [] } 
           : msg
       ));
-      
-      // Emit socket event for real-time update
-      const socket = socketService.getSocket();
-      socket?.emit('message_reaction', {
-        messageId,
-        groupId: group._id,
-        emoji,
-        userId: currentUser._id,
-        reactions: res.data.reactions
-      });
     } catch (err) {
       console.error("Toggle reaction failed:", err);
     }
@@ -299,7 +281,7 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
   const handleLeaveGroup = async () => {
     try {
       await api.post(`/groups/${group._id}/leave`);
-      onBack?.(); // Go back to groups list
+      onBack?.();
     } catch (err) {
       console.error('Failed to leave group:', err);
     }
@@ -308,7 +290,7 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
   const handleDeleteGroup = async () => {
     try {
       await api.delete(`/groups/${group._id}`);
-      onBack?.(); // Go back to groups list
+      onBack?.();
     } catch (err) {
       console.error('Failed to delete group:', err);
     }
@@ -327,9 +309,8 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
 
   return (
     <div className="flex-1 flex overflow-hidden bg-white dark:bg-transparent h-full">
-      {/* Main Chat Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Header with info button */}
+        {/* Header */}
         <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-3">
             <div className="relative">
@@ -358,18 +339,19 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
           </div>
         </div>
 
-        {/* Messages Area */}
-        <div className="flex-1 overflow-y-auto">
-          <GroupMessageList
-            messages={messages}
-            currentUserId={currentUser._id}
-            groupMembers={groupMembers}
-            onDeleteMessage={handleDeleteMessage}
-            onReactMessage={handleReaction}
-            typingUsers={typingUsers}
-          />
-          <div ref={messagesEndRef} />
-        </div>
+
+{/* Messages Area */}
+<div className="flex-1 overflow-y-auto">
+  <GroupMessageList
+    messages={messages}
+    currentUserId={currentUser._id}
+    groupMembers={groupMembers}
+    onDeleteMessage={handleDeleteMessage}
+    onReactMessage={handleReaction}
+    partnerTyping={partnerTyping}
+  />
+  <div ref={messagesEndRef} />
+</div>
 
         {/* Input Area */}
         <GroupMessageInput

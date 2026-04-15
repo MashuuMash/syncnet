@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Paperclip, Mic, Send, X, Image as ImageIcon } from 'lucide-react';
+import { Paperclip, Mic, Send, X } from 'lucide-react';
 
 export default function GroupMessageInput({ onSendMessage, onTyping, disabled }) {
   const [message, setMessage] = useState('');
@@ -26,19 +26,31 @@ export default function GroupMessageInput({ onSendMessage, onTyping, disabled })
     setPreviews(prev => prev.filter((_, i) => i !== index));
   };
 
+  const clearFiles = () => {
+    previews.forEach(p => URL.revokeObjectURL(p.url));
+    setFiles([]);
+    setPreviews([]);
+  };
+
   const handleSend = () => {
     if ((!message.trim() && files.length === 0)) return;
     onSendMessage(message, files);
     setMessage('');
-    setFiles([]);
-    setPreviews.forEach(p => URL.revokeObjectURL(p.url));
-    setPreviews([]);
+    clearFiles();
   };
 
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+    }
+  };
+
+  // Handle input change - triggers typing indicator
+  const handleInputChange = (e) => {
+    setMessage(e.target.value);
+    if (onTyping) {
+      onTyping();
     }
   };
 
@@ -64,7 +76,6 @@ export default function GroupMessageInput({ onSendMessage, onTyping, disabled })
         mediaRecorder.start();
         setIsRecording(true);
         
-        // Auto stop after 60 seconds
         setTimeout(() => {
           if (mediaRecorder.state === 'recording') {
             mediaRecorder.stop();
@@ -98,7 +109,7 @@ export default function GroupMessageInput({ onSendMessage, onTyping, disabled })
               )}
               <button
                 onClick={() => removeFile(idx)}
-                className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs"
+                className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs hover:scale-110 transition"
               >
                 ×
               </button>
@@ -120,6 +131,7 @@ export default function GroupMessageInput({ onSendMessage, onTyping, disabled })
           ref={fileInputRef}
           type="file"
           multiple
+          accept="image/*,video/*,audio/*"
           hidden
           onChange={handleFileSelect}
         />
@@ -138,9 +150,8 @@ export default function GroupMessageInput({ onSendMessage, onTyping, disabled })
         
         <textarea
           value={message}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={handleInputChange}
           onKeyDown={handleKeyPress}
-          onFocus={onTyping}
           placeholder="Type a message..."
           disabled={disabled}
           rows={1}
