@@ -206,14 +206,55 @@ const sendMessage = async (req, res) => {
         if (req.io) {
         if (groupId) {
             req.io.to(groupId.toString()).emit('receive_message', message);
-        } else {
+        } 
+        
+        else {
             // Chỉ emit cho người nhận, KHÔNG emit lại cho người gửi (vì người gửi đã có từ API response)
             //req.io.to(receiverId.toString()).emit('receive_message', message);
             //req.io.to(req.user._id.toString()).emit('receive_message', message);
             // Không emit cho sender nữa
         }
-        }
+        try {
+        const payload = {
+    type: message.messageType === 'call' ? 'call' : 'message',
+    user: {
+        _id: message.senderId._id.toString(), //  FIX DUY NHẤT CẦN
+        name: message.senderId.name
+    },
+    message
+};
 
+        req.io.emit('dashboard_update', payload);
+    } catch (err) {
+        console.error('dashboard emit error:', err);
+    }
+        }
+        // ===== ADD DASHBOARD ACTIVITY (NEW - SAFE) =====
+try {
+    const DashboardActivity = require('../models/DashboardActivity.schema');
+
+    if (receiverId) {
+        await DashboardActivity.create({
+            userId: receiverId,
+            actorId: req.user._id,
+            type: message.messageType === 'call' ? 'call' : 'message',
+            messageId: message._id
+        });
+
+        // giữ tối đa 3 activity
+        const activities = await DashboardActivity.find({ userId: receiverId })
+            .sort({ createdAt: -1 });
+
+        if (activities.length > 3) {
+            const remove = activities.slice(3);
+            await DashboardActivity.deleteMany({
+                _id: { $in: remove.map(a => a._id) }
+            });
+        }
+    }
+} catch (err) {
+    console.error("DashboardActivity error:", err);
+}
         res.status(201).json(message);
 
     } catch (error) {
@@ -389,7 +430,29 @@ const toggleReaction = async (req, res) => {
         res.status(500).json({ message: "Error toggling reaction" });
     }
 };
+const DashboardActivity = require('../models/DashboardActivity.schema');
 
+const getDashboardActivity = async (req, res) => {
+    try {
+        const activities = await DashboardActivity.find({
+            userId: req.user._id
+        })
+        .populate('actorId', 'name')
+        .sort({ createdAt: -1 })
+        .limit(3);
+
+        const result = activities.map(a => ({
+            id: a._id,
+            user: a.actorId?.name || 'Someone',
+            type: a.type,
+            messageId: a.messageId
+        }));
+
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ message: 'Error fetching activity' });
+    }
+};
 module.exports = {
     getMessages,
     getGroupMessages,
@@ -398,5 +461,6 @@ module.exports = {
     getArchivedConversations,
     deleteForMe,
     deleteForEveryone,
-    toggleReaction
+    toggleReaction,
+    getDashboardActivity
 };

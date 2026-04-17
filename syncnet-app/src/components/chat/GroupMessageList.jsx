@@ -23,41 +23,39 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
   const today = new Date().toLocaleDateString();
 
   const getSender = (senderId) => {
-    if (!senderId) {
-      return { _id: null, name: 'Unknown', avatar: null };
-    }
+  if (!senderId) {
+    return {
+      _id: null,
+      name: 'Unknown User',
+      avatar: `https://ui-avatars.com/api/?name=Unknown`
+    };
+  }
 
-    const id =
-      typeof senderId === 'object'
-        ? senderId?._id?.toString()
-        : senderId?.toString();
+  const id =
+    typeof senderId === 'object'
+      ? senderId?._id?.toString()
+      : senderId?.toString();
 
-    const member = (groupMembers || []).find(
-  (m) => m && m._id && m._id.toString() === id
-);
+  const member = (groupMembers || []).find(
+    (m) => m && m._id && m._id.toString() === id
+  );
 
-return member
-  ? {
+  if (member) {
+    return {
       _id: member._id,
       name: member.name || 'Unknown User',
       avatar:
         member.avatar ||
         `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}`
-    }
-  : {
-      _id: id,
-      name: 'Unknown User',
-      avatar: `https://ui-avatars.com/api/?name=Unknown`
     };
+  }
 
-    return (
-      member ?? {
-        _id: id,
-        name: 'Unknown',
-        avatar: null,
-      }
-    );
+  return {
+    _id: id,
+    name: 'Unknown User',
+    avatar: `https://ui-avatars.com/api/?name=Unknown`
   };
+};
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -74,7 +72,16 @@ return member
               typeof id === 'object' ? id?._id?.toString() : id?.toString();
 
             const senderId = getId(msg?.senderId);
-            const sender = getSender(senderId) || {_id: null, name: 'Unknown User', 'avatar': 'https://ui-avatars.com/api/?name=Unknown'};
+            const sender = getSender(senderId) || {
+  _id: 'unknown',
+  name: 'Unknown User',
+  avatar: 'https://ui-avatars.com/api/?name=Unknown'
+};
+console.log("MESSAGE DEBUG:", {
+  message: msg,
+  senderId_raw: msg?.senderId,
+  senderId_type: typeof msg?.senderId
+});
             const prevSenderId = getId(msgs[idx - 1]?.senderId);
             const isOwn = senderId === currentUserId?.toString();
 
@@ -85,7 +92,12 @@ return member
                 key={msg._id}
                 message={msg}
                 isOwn={msg.senderId === currentUserId?.toString() || (typeof msg.senderId === 'object' && msg.senderId._id === currentUserId)}
-                sender={sender}
+                sender={
+    sender || {
+      name: 'Unknown User',
+      avatar: 'https://ui-avatars.com/api/?name=Unknown'
+    }
+  }
                 showAvatar={showAvatar}
                 onDelete={onDeleteMessage}
                 onReact={onReactMessage}

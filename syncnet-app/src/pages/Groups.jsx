@@ -5,7 +5,7 @@ import api from '../lib/axios';
 import GroupMembersModal from '../components/groups/GroupMembersModal';
 import GroupSettingsModal from '../components/groups/GroupSettingsModal';
 import GroupChatContainer from '../components/chat/GroupChatContainer';
-
+import ErrorBoundary from '../components/common/ErrorBoundary';
 export default function Groups() {
   const [groups, setGroups] = useState([]);
   const [users, setUsers] = useState([]);
@@ -203,11 +203,13 @@ export default function Groups() {
           </div>
           
           {/* Group Chat Container */}
+          <ErrorBoundary>
           <GroupChatContainer
             group={selectedGroupForChat}
             onBack={handleBackToGroups}
             onGroupUpdate={handleGroupUpdate}
           />
+        </ErrorBoundary>
         </div>
       ) : (
         <>
