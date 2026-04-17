@@ -1,380 +1,165 @@
-import { useState, useEffect, useRef } from 'react';
-import { Info } from 'lucide-react';
-import GroupMessageList from './GroupMessageList';
-import GroupMessageInput from './GroupMessageInput';
-import GroupInfoSidebar from './GroupInfoSidebar';
+import { useState, useRef, useEffect } from 'react';
+import { Paperclip, Mic, Send, Smile, X } from 'lucide-react';
+import EmojiPicker from 'emoji-picker-react';
 import api from '../../lib/axios';
-import { socketService } from '../../lib/socket';
 
-export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
-  const [messages, setMessages] = useState([]);
-  const [groupMembers, setGroupMembers] = useState([]);
-  const [showInfoSidebar, setShowInfoSidebar] = useState(false);
-  const [typingUsers, setTypingUsers] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [partnerTyping, setPartnerTyping] = useState(false);
-  
-  const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
-  const processedMessagesRef = useRef(new Set());
-  const messagesEndRef = useRef(null);
-  const selectedGroupRef = useRef(null);
-  const typingTimeoutRef = useRef(null);
-  const typingRef = useRef(false);
+export default function GroupMessageInput({ onSendMessage, onTyping, disabled }) {
+    const [inputText, setInputText] = useState('');
+    const [uploadFiles, setUploadFiles] = useState([]);
+    const [previewImages, setPreviewImages] = useState([]);
+    const [isRecording, setIsRecording] = useState(false);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const mediaRecorderRef = useRef(null);
 
-  useEffect(() => {
-    selectedGroupRef.current = group;
-  }, [group]);
-
-  // Load messages and members
-  useEffect(() => {
-    if (!group?._id) return;
-    
-    const fetchData = async () => {
-      setIsLoading(true);
-      try {
-        const [messagesRes, membersRes] = await Promise.all([
-          api.get(`/messages/group/${group._id}`),
-          api.get(`/groups/${group._id}/members`)
-        ]);
-        setMessages(messagesRes.data || []);
-        setGroupMembers(membersRes.data || []);
-        processedMessagesRef.current.clear();
-      } catch (err) {
-        console.error('Failed to load group data:', err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    
-    fetchData();
-  }, [group?._id]);
-
-  // Auto scroll
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  // Socket listeners - MATCHING Chat.jsx EXACTLY
-  useEffect(() => {
-    const socket = socketService.getSocket();
-    if (!socket || !group?._id) return;
-
-    // Join group room
-    socket.emit('join_room', group._id);
-
-    const handleReceiveMessage = (msg) => {
-      if (!processedMessagesRef.current.has(msg._id)) {
-        processedMessagesRef.current.add(msg._id);
-        
-        setMessages(prev => {
-          if (prev.some(m => m._id === msg._id)) return prev;
-          return [...prev, msg];
-        });
-      }
-    };
-
-    // Handle typing - SAME as Chat.jsx
-    const handleTyping = ({ userId, groupId }) => {
-      const currentGroup = selectedGroupRef.current;
-      if (currentGroup && groupId === currentGroup._id && userId !== currentUser._id) {
-        setPartnerTyping(true);
-      }
-    };
-
-    const handleStopTyping = ({ userId, groupId }) => {
-      const currentGroup = selectedGroupRef.current;
-      if (currentGroup && groupId === currentGroup._id) {
-        setPartnerTyping(false);
-      }
-    };
-
-    // Handle message deletions - SAME as Chat.jsx
-    const handleMessageDeleted = ({ messageId, type, userId }) => {
-      if (type === 'me' && userId === currentUser._id) {
-        setMessages(prev => prev.filter(m => m._id !== messageId));
-      } else if (type === 'all') {
-        setMessages(prev => prev.map(m => 
-          m._id === messageId 
-            ? { ...m, isDeleted: true, content: null, fileUrl: null, fileType: 'text', fileName: null }
-            : m
-        ));
-      }
-    };
-
-    // Handle reactions - SAME as Chat.jsx
-    const handleReactionUpdate = (payload) => {
-      setMessages(prev => prev.map(msg => 
-        msg._id === payload.messageId 
-          ? { ...msg, reactions: payload.reactions || [] } 
-          : msg
-      ));
-    };
-
-    // Register events - SAME event names as Chat.jsx
-    socket.on('receive_message', handleReceiveMessage);
-    socket.on('user_typing', handleTyping);
-    socket.on('user_stop_typing', handleStopTyping);
-    socket.on('message_deleted', handleMessageDeleted);
-    socket.on('message_reaction', handleReactionUpdate);
-
-    return () => {
-      socket.off('receive_message', handleReceiveMessage);
-      socket.off('user_typing', handleTyping);
-      socket.off('user_stop_typing', handleStopTyping);
-      socket.off('message_deleted', handleMessageDeleted);
-      socket.off('message_reaction', handleReactionUpdate);
-      socket.emit('leave_room', group._id);
-    };
-  }, [group?._id, currentUser._id]);
-
-  // Handle typing - EXACTLY like Chat.jsx
-  const handleTypingStart = () => {
-    const socket = socketService.getSocket();
-    if (!socket || !group?._id) return;
-    
-    if (!typingRef.current) {
-      typingRef.current = true;
-      socket.emit('typing', { groupId: group._id });
-    }
-    
-    clearTimeout(typingTimeoutRef.current);
-    typingTimeoutRef.current = setTimeout(() => {
-      typingRef.current = false;
-      socket.emit('stop_typing', { groupId: group._id });
-    }, 1000);
-  };
-
-  // Send message - EXACTLY like Chat.jsx
-// Send message - FIXED file type detection
-const handleSendMessage = async (content, files = []) => {
-  const socket = socketService.getSocket();
-  
-  try {
-    // Send text message
-    if (content.trim()) {
-      const payload = {
-        content: content.trim(),
-        groupId: group._id
-      };
-      
-      const res = await api.post('/messages', payload);
-      setMessages(prev => {
-        if (prev.some(m => m._id === res.data._id)) return prev;
-        return [...prev, res.data];
-      });
-      socket?.emit('send_message', res.data);
-    }
-    
-    // Send files - FIXED: detect file type from original file
-    if (files.length > 0) {
-      const formData = new FormData();
-      files.forEach(file => formData.append('files', file));
-      
-      const uploadRes = await api.post('/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      
-      const uploadedFiles = uploadRes.data.files;
-      
-      for (let i = 0; i < uploadedFiles.length; i++) {
-        const fileData = uploadedFiles[i];
-        const originalFile = files[i]; // Get the original file to detect type
-        
-        // Detect file type from the ORIGINAL file object
-        let fileType = 'file';
-        if (originalFile.type.startsWith('image/')) fileType = 'image';
-        else if (originalFile.type.startsWith('video/')) fileType = 'video';
-        else if (originalFile.type.startsWith('audio/')) fileType = 'audio';
-        
-        console.log('Original file type:', originalFile.type, '-> Detected:', fileType);
-        
-        const payload = {
-          content: '',
-          fileUrl: fileData.url,
-          fileType: fileType,  // Use detected fileType from original file
-          fileName: fileData.fileName || originalFile.name,
-          groupId: group._id
+    useEffect(() => {
+        return () => {
+            previewImages.forEach(p => URL.revokeObjectURL(p.url));
         };
+    }, [previewImages]);
+
+    const handleFileChange = (e) => {
+        const files = Array.from(e.target.files);
+        const previews = files.map(file => ({
+            file,
+            url: URL.createObjectURL(file)
+        }));
+        setUploadFiles(prev => [...prev, ...files]);
+        setPreviewImages(prev => [...prev, ...previews]);
+    };
+
+    const handleInputChange = (e) => {
+        setInputText(e.target.value);
+        if (onTyping) onTyping();
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if ((!inputText.trim() && uploadFiles.length === 0) || disabled) return;
+
+        await onSendMessage(inputText, uploadFiles);
         
-        const res = await api.post('/messages', payload);
-        
-        setMessages(prev => {
-          if (prev.some(m => m._id === res.data._id)) return prev;
-          return [...prev, res.data];
-        });
-        socket?.emit('send_message', res.data);
-      }
-    }
-  } catch (err) {
-    console.error('Failed to send message:', err);
-  }
-};
+        // Reset state
+        setInputText('');
+        setUploadFiles([]);
+        previewImages.forEach(p => URL.revokeObjectURL(p.url));
+        setPreviewImages([]);
+        setShowEmojiPicker(false);
+    };
 
-  // Delete message - EXACTLY like Chat.jsx
-  const handleDeleteMessage = async (messageId, deleteForEveryone = false) => {
-    try {
-      if (deleteForEveryone) {
-        await api.delete(`/messages/${messageId}/all`);
-        setMessages(prev => prev.map(m => 
-          m._id === messageId 
-            ? { ...m, isDeleted: true, content: null, fileUrl: null, fileType: 'text', fileName: null }
-            : m
-        ));
-      } else {
-        await api.delete(`/messages/${messageId}/me`);
-        setMessages(prev => prev.filter(m => m._id !== messageId));
-      }
-    } catch (err) {
-      console.error('Failed to delete message:', err);
-      const res = await api.get(`/messages/group/${group._id}`);
-      setMessages(res.data);
-    }
-  };
+    const handleMic = async () => {
+        try {
+            if (!isRecording) {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const mediaRecorder = new MediaRecorder(stream);
+                mediaRecorderRef.current = mediaRecorder;
+                const chunks = [];
 
-  // Handle reactions - EXACTLY like Chat.jsx
-  const handleReaction = async (messageId, emoji) => {
-    try {
-      const res = await api.put(`/messages/${messageId}/reaction`, { emoji });
-      
-      setMessages(prev => prev.map(msg => 
-        msg._id === messageId 
-          ? { ...msg, reactions: res.data.reactions || [] } 
-          : msg
-      ));
-    } catch (err) {
-      console.error("Toggle reaction failed:", err);
-    }
-  };
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) chunks.push(e.data);
+                };
 
-  // Group management functions
-  const handleAddMembers = async (memberIds) => {
-    try {
-      await api.post(`/groups/${group._id}/members`, { members: memberIds });
-      const membersRes = await api.get(`/groups/${group._id}/members`);
-      setGroupMembers(membersRes.data);
-      onGroupUpdate?.({ ...group, members: membersRes.data });
-    } catch (err) {
-      console.error('Failed to add members:', err);
-    }
-  };
+                mediaRecorder.onstop = async () => {
+                    stream.getTracks().forEach(track => track.stop());
+                    const blob = new Blob(chunks, { type: 'audio/webm' });
+                    const file = new File([blob], `voice-${Date.now()}.webm`, { type: 'audio/webm' });
+                    await onSendMessage('', [file]);
+                };
 
-  const handleRemoveMember = async (memberId) => {
-    try {
-      await api.delete(`/groups/${group._id}/members/${memberId}`);
-      const membersRes = await api.get(`/groups/${group._id}/members`);
-      setGroupMembers(membersRes.data);
-      onGroupUpdate?.({ ...group, members: membersRes.data });
-    } catch (err) {
-      console.error('Failed to remove member:', err);
-    }
-  };
+                mediaRecorder.start();
+                setIsRecording(true);
+            } else {
+                mediaRecorderRef.current.stop();
+                setIsRecording(false);
+            }
+        } catch (err) {
+            console.error("Mic error:", err);
+        }
+    };
 
-  const handleRenameGroup = async (newName) => {
-    try {
-      await api.put(`/groups/${group._id}`, { name: newName });
-      onGroupUpdate?.({ ...group, name: newName });
-    } catch (err) {
-      console.error('Failed to rename group:', err);
-    }
-  };
-
-  const handleLeaveGroup = async () => {
-    try {
-      await api.post(`/groups/${group._id}/leave`);
-      onBack?.();
-    } catch (err) {
-      console.error('Failed to leave group:', err);
-    }
-  };
-
-  const handleDeleteGroup = async () => {
-    try {
-      await api.delete(`/groups/${group._id}`);
-      onBack?.();
-    } catch (err) {
-      console.error('Failed to delete group:', err);
-    }
-  };
-
-  if (isLoading && messages.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center">
-          <div className="w-12 h-12 border-4 border-primary border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-500">Loading messages...</p>
-        </div>
-      </div>
+        <form onSubmit={handleSubmit} className="p-4 border-t dark:border-white/10 bg-white/50 dark:bg-black/20 flex flex-col relative z-20 shrink-0">
+            {previewImages.length > 0 && (
+                <div className="flex gap-2 flex-wrap mb-3">
+                    {previewImages.map((p, idx) => (
+                        <div key={idx} className="relative group">
+                            {p.file.type.startsWith('video') ? (
+                                <video src={p.url} className="h-20 rounded-lg shadow-sm" />
+                            ) : (
+                                <img src={p.url} className="h-20 rounded-lg object-cover shadow-sm" />
+                            )}
+                            <button 
+                                type="button" 
+                                onClick={(e) => { 
+                                    e.stopPropagation(); 
+                                    URL.revokeObjectURL(p.url); 
+                                    setPreviewImages(prev => prev.filter((_, i) => i !== idx)); 
+                                    setUploadFiles(prev => prev.filter((_, i) => i !== idx)); 
+                                }} 
+                                className="absolute -top-1 -right-1 bg-red-500 text-white w-5 h-5 rounded-full flex items-center justify-center text-[10px] shadow-lg hover:scale-110 transition"
+                            >
+                                <X size={10} />
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
+            
+            <div className="flex items-center gap-2">
+                <div className="relative">
+                    <button 
+                        type="button" 
+                        onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                        className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-500 transition-colors"
+                    >
+                        <Smile size={20} />
+                    </button>
+                    {showEmojiPicker && (
+                        <div className="absolute bottom-full left-0 z-50 mb-2">
+                            <EmojiPicker 
+                                onEmojiClick={(emojiData) => setInputText(prev => prev + emojiData.emoji)}
+                                width={300}
+                                height={400}
+                            />
+                        </div>
+                    )}
+                </div>
+
+                <label className={`p-2 rounded-full transition-colors cursor-pointer hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500`}>
+                    <Paperclip size={20} />
+                    <input type="file" multiple hidden onChange={handleFileChange} disabled={disabled} />
+                </label>
+
+                <button 
+                    type="button" 
+                    onClick={handleMic} 
+                    disabled={disabled}
+                    className={`p-2 rounded-full transition-colors ${isRecording ? 'bg-red-500 text-white' : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500'}`}
+                >
+                    <Mic size={20} />
+                </button>
+
+                <input
+                    value={inputText}
+                    onChange={handleInputChange}
+                    onKeyDown={(e) => { 
+                        if (e.key === "Enter" && !e.shiftKey) { 
+                            e.preventDefault(); 
+                            handleSubmit(e); 
+                        } 
+                    }}
+                    disabled={disabled}
+                    placeholder="Type a message..."
+                    className="flex-1 bg-gray-100 dark:bg-white/5 border-none rounded-2xl px-4 py-3 dark:text-white outline-none text-sm transition-all focus:ring-1 focus:ring-primary"
+                />
+
+                <button 
+                    type="submit" 
+                    disabled={disabled || (!inputText.trim() && uploadFiles.length === 0)} 
+                    className="p-3 bg-primary text-white rounded-full hover:scale-105 transition disabled:opacity-50 shadow-lg shadow-primary/20"
+                >
+                    <Send size={18} />
+                </button>
+            </div>
+        </form>
     );
-  }
-
-  return (
-    <div className="flex-1 flex overflow-hidden bg-white dark:bg-transparent h-full">
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Header */}
-        <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <img 
-                src={group.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(group.name)}&background=6366f1&color=fff`}
-                className="w-10 h-10 rounded-full object-cover"
-                alt={group.name}
-              />
-            </div>
-            <div>
-              <h3 className="font-bold dark:text-white">{group.name}</h3>
-              <p className="text-[10px] text-gray-500">
-                {groupMembers.length} {groupMembers.length === 1 ? 'member' : 'members'}
-              </p>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <button 
-              onClick={() => setShowInfoSidebar(!showInfoSidebar)}
-              className={`p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors ${
-                showInfoSidebar ? 'bg-primary/20 text-primary' : 'text-primary'
-              }`}
-            >
-              <Info size={20} />
-            </button>
-          </div>
-        </div>
-
-
-{/* Messages Area */}
-<div className="flex-1 overflow-y-auto">
-  <GroupMessageList
-    messages={messages}
-    currentUserId={currentUser._id}
-    groupMembers={groupMembers}
-    onDeleteMessage={handleDeleteMessage}
-    onReactMessage={handleReaction}
-    partnerTyping={partnerTyping}
-  />
-  <div ref={messagesEndRef} />
-</div>
-
-        {/* Input Area */}
-        <GroupMessageInput
-          onSendMessage={handleSendMessage}
-          onTyping={handleTypingStart}
-          disabled={false}
-        />
-      </div>
-
-      {/* Info Sidebar */}
-      {showInfoSidebar && (
-        <GroupInfoSidebar
-          group={group}
-          members={groupMembers}
-          currentUserId={currentUser._id}
-          onClose={() => setShowInfoSidebar(false)}
-          onAddMembers={handleAddMembers}
-          onRemoveMember={handleRemoveMember}
-          onRenameGroup={handleRenameGroup}
-          onLeaveGroup={handleLeaveGroup}
-          onDeleteGroup={handleDeleteGroup}
-        />
-      )}
-    </div>
-  );
 }

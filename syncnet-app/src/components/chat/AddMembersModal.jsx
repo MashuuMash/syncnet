@@ -17,9 +17,9 @@ export default function AddMembersModal({ isOpen, onClose, groupId, currentMembe
   const fetchFriends = async () => {
     try {
       const res = await api.get('/users/friends');
-      // Filter out members already in group
-      const currentMemberIds = currentMembers.map(m => m._id?.toString());
-      const availableFriends = res.data.filter(f => !currentMemberIds.includes(f._id));
+      // Filter out members already in group - Đảm bảo so sánh string
+      const currentMemberIds = (currentMembers || []).map(m => (m?._id || m)?.toString());
+      const availableFriends = (res.data || []).filter(f => f && f._id && !currentMemberIds.includes(f._id.toString()));
       setFriends(availableFriends);
     } catch (err) {
       console.error('Failed to fetch friends:', err);

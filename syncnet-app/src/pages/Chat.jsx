@@ -16,6 +16,12 @@ export default function Chat({ isArchiveMode = false }) {
     const [showInfoSidebar, setShowInfoSidebar] = useState(false);
     const [viewingProfileId, setViewingProfileId] = useState(null);
 
+    const normalizeId = (id) => {
+        if (!id) return null;
+        if (typeof id === 'object') return id._id?.toString() || id.toString();
+        return id.toString();
+    };
+
     const [popoverOpen, setPopoverOpen] = useState(null);
     const [showUnfriendModal, setShowUnfriendModal] = useState(false);
     const [unfriendConfirm, setUnfriendConfirm] = useState(null);
@@ -269,7 +275,24 @@ export default function Chat({ isArchiveMode = false }) {
                 setContacts(sortedContacts);
             } catch (e) { console.error("Sidebar logic error", e); }
         };
+
         fetchSidebar();
+
+        const socket = socketService.getSocket();
+        if (socket) {
+            const handleRefreshSidebar = () => fetchSidebar();
+            socket.on('group_added', handleRefreshSidebar);
+            socket.on('group_removed', handleRefreshSidebar);
+            socket.on('group_updated', handleRefreshSidebar);
+            socket.on('group_deleted', handleRefreshSidebar);
+
+            return () => {
+                socket.off('group_added', handleRefreshSidebar);
+                socket.off('group_removed', handleRefreshSidebar);
+                socket.off('group_updated', handleRefreshSidebar);
+                socket.off('group_deleted', handleRefreshSidebar);
+            };
+        }
     }, [isArchiveMode, location.pathname]);
 
     // 3. Global Socket Message Listener (Once per mount)
@@ -297,12 +320,6 @@ export default function Chat({ isArchiveMode = false }) {
             const msgGroupId = msg.groupId
                 ? (typeof msg.groupId === 'object' ? msg.groupId._id : msg.groupId)
                 : null;*/
-
-            const normalizeId = (id) => {
-                if (!id) return null;
-                if (typeof id === 'object') return id._id?.toString() || id.toString();
-                return id.toString();
-            };
 
             const senderIdStr = normalizeId(msg.senderId);
             const receiverIdStr = normalizeId(msg.receiverId);
@@ -381,8 +398,9 @@ export default function Chat({ isArchiveMode = false }) {
         };
 
         const handlePresence = ({ userId, isOnline }) => {
-            setContacts(prev => prev.map(c => (!c.isGroup && c._id === userId) ? { ...c, isOnline } : c));
-            if (selectedUserRef.current && !selectedUserRef.current.isGroup && selectedUserRef.current._id === userId) {
+            const idStr = normalizeId(userId);
+            setContacts(prev => prev.map(c => (!c.isGroup && normalizeId(c._id) === idStr) ? { ...c, isOnline } : c));
+            if (selectedUserRef.current && !selectedUserRef.current.isGroup && normalizeId(selectedUserRef.current._id) === idStr) {
                 setSelectedUser(prev => prev ? { ...prev, isOnline } : null);
             }
         };
@@ -1282,19 +1300,29 @@ export default function Chat({ isArchiveMode = false }) {
                             {/* Messages Scroller */}
                             <div className="flex-1 overflow-y-auto p-6 space-y-6">
                                 {messages.map((msg) => {
-                                    console.log(msg);
-                                    const senderIdStr = typeof msg.senderId === 'object' ? msg.senderId._id : msg.senderId;
+                                    if (!msg || !msg._id) return null;
+
+                                    const sender = msg.senderId;
+                                    const senderIdStr = normalizeId(sender);
+                                    if (!senderIdStr) return null; // Bao ve neu ko co sender
+
                                     const isMyMsg = senderIdStr === currentUser._id;
                                     const isRevoked = msg.isDeleted === true;
-                                    const senderAvatar = typeof msg.senderId === 'object' ? msg.senderId.avatar : 'https://via.placeholder.com/150';
-                                    const senderName = typeof msg.senderId === 'object' ? msg.senderId.name : 'Unknown';
 
-                                    const myReaction = msg.reactions?.find(r => r.userId.toString() === currentUser._id);
+                                    const senderAvatar = (typeof sender === 'object' && sender?.avatar)
+                                        ? sender.avatar
+                                        : `https://ui-avatars.com/api/?name=${encodeURIComponent(typeof sender === 'object' ? (sender?.name || 'U') : 'U')}`;
+
+                                    const senderName = (typeof sender === 'object' && sender?.name)
+                                        ? sender.name
+                                        : 'Unknown';
+
+                                    const myReaction = msg.reactions?.find(r => r.userId && normalizeId(r.userId) === currentUser._id);
                                     const sortedReactions = [...(msg.reactions || [])].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
                                     const displayedEmojis = [];
                                     const seen = new Set();
                                     sortedReactions.forEach(r => {
-                                        if (!seen.has(r.emoji) && displayedEmojis.length < 3) {
+                                        if (r.emoji && !seen.has(r.emoji) && displayedEmojis.length < 3) {
                                             seen.add(r.emoji);
                                             displayedEmojis.push(r);
                                         }
@@ -1481,6 +1509,7 @@ export default function Chat({ isArchiveMode = false }) {
                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 px-1">Thành viên</p>
                                     <div className="space-y-0.5">
                                         {groupMembers.map((m, idx) => {
+                                            if (!m) return null;
                                             const memberId = m._id?.toString();
                                             const isSelf = memberId === currentUser._id;
                                             const isFriendAlready = friends.some(f => f._id === memberId || f._id?.toString() === memberId);

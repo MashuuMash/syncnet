@@ -109,6 +109,7 @@ export default function GroupMembersModal({ isOpen, onClose, group, members, cur
           {/* Members List */}
           <div className="max-h-96 overflow-y-auto space-y-1">
             {filteredMembers.map(member => {
+              if (!member) return null;
               const memberId = member._id?.toString();
               const isCurrentUser = memberId === currentUserId;
               const isGroupAdmin = group?.admin?._id?.toString() === memberId || group?.admin?.toString() === memberId;

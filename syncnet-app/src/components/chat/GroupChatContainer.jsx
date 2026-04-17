@@ -344,7 +344,7 @@ const handleSendMessage = async (content, files = []) => {
             <div>
               <h3 className="font-bold dark:text-white">{group?.name || 'Group'}</h3>
               <p className="text-[10px] text-gray-500">
-                {groupMembers.length} {groupMembers.length === 1 ? 'member' : 'members'}
+                {(groupMembers || []).length} { (groupMembers || []).length === 1 ? 'member' : 'members'}
               </p>
             </div>
           </div>

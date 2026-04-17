@@ -137,8 +137,8 @@ const removeGroupMember = async (req, res) => {
 
         // REALTIME
         if (req.io) {
-            req.io.to(userId).emit('group_removed', { groupId });
-            req.io.to(groupId).emit('group_updated', group);
+            req.io.to(userId.toString()).emit('group_removed', { groupId });
+            req.io.to(groupId.toString()).emit('group_updated', group);
         }
 
         res.json({ success: true });
