@@ -112,13 +112,13 @@ export default function Friends() {
   );
 
   return (
-    <div className="p-8 max-w-5xl mx-auto w-full h-full flex flex-col">
-      <div className="flex justify-between items-center mb-8">
+    <div className="p-4 md:p-8 max-w-5xl mx-auto w-full h-full flex flex-col">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
         <div>
           <h2 className="text-3xl font-black dark:text-white flex items-center gap-3"><UsersIcon /> People</h2>
           <p className="text-gray-500 mt-2">Connect and add friends securely to your network</p>
         </div>
-        <div className="relative w-80">
+        <div className="relative w-full md:w-80">
           <Search className="absolute left-3 top-2.5 text-gray-400" size={18} />
           <input
             value={search}

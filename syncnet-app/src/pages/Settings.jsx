@@ -137,7 +137,7 @@ export default function Settings() {
   };
 
   return (
-    <div className="w-full h-full flex flex-col p-8 overflow-y-auto">
+    <div className="w-full h-full flex flex-col p-4 md:p-8 overflow-y-auto">
       
       {/* Container Settings (Giới hạn độ rộng ở giữa màn hình) */}
       <div className="max-w-5xl mx-auto w-full flex flex-col h-full space-y-6">
@@ -197,7 +197,7 @@ export default function Settings() {
           </div>
 
           {/* ── COLUMN RTL (NỘI DUNG CHÍNH) ── */}
-          <div className="flex-1 bg-white dark:bg-[#1a1a1a]/40 backdrop-blur-sm rounded-3xl border border-gray-100 dark:border-white/10 p-8 shadow-sm">
+          <div className="flex-1 bg-white dark:bg-[#1a1a1a]/40 backdrop-blur-sm rounded-3xl border border-gray-100 dark:border-white/10 p-4 md:p-8 shadow-sm">
               <div className="animate-in fade-in duration-300">
                   
                   {/* ====== ACCOUNT & PROFILE ====== */}

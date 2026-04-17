@@ -170,7 +170,7 @@ export default function Dashboard() {
   }, []);
 
   return (
-    <div className="p-8 h-full overflow-y-auto">
+    <div className="p-4 md:p-8 h-full overflow-y-auto">
       <header className="mb-8">
         <h1 className="text-3xl font-bold dark:text-white">Welcome back!</h1>
         <p className="text-gray-500">Here's what's happening in SyncNet.</p>

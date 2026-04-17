@@ -35,11 +35,11 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100 dark:bg-cyber-bg transition-colors relative">
+    <div className="min-h-screen flex items-center justify-center bg-gray-100 dark:bg-cyber-bg transition-colors px-4 relative">
       {/* Hiệu ứng Scanline */}
       <div className="scanline" /> 
       
-      <div className="w-[380px] p-10 bg-white dark:bg-black rounded-2xl shadow-2xl border dark:border-white/10 relative z-10">
+      <div className="w-full max-w-[380px] p-6 md:p-10 bg-white dark:bg-black rounded-2xl shadow-2xl border dark:border-white/10 relative z-10">
         <div className="flex justify-between items-center mb-8">
           <h1 className="text-3xl font-black dark:text-cyber-green tracking-tighter">SYNCNET</h1>
           <div className="p-2 bg-gray-100 dark:bg-white/5 rounded-full">

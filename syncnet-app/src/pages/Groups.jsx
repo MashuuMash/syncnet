@@ -214,7 +214,7 @@ export default function Groups() {
       ) : (
         <>
           {/* Sidebar - Groups List */}
-          <div className="w-80 border-r dark:border-white/10 p-4 flex flex-col h-full bg-gray-50/50 dark:bg-black/20">
+          <div className={`${selectedGroupForChat ? 'hidden md:flex' : 'flex'} w-full md:w-80 border-r dark:border-white/10 p-4 flex flex-col h-full bg-gray-50/50 dark:bg-black/20`}>
             <button
               onClick={() => setCreateModalOpen(true)}
               className="w-full py-3 bg-primary/10 text-primary border border-primary/20 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-primary hover:text-white transition-all mb-4"
@@ -272,7 +272,7 @@ export default function Groups() {
           </div>
 
           {/* Main empty state */}
-          <div className="flex-1 flex flex-col items-center justify-center text-gray-400 dark:text-gray-600">
+          <div className="hidden md:flex flex-1 flex flex-col items-center justify-center text-gray-400 dark:text-gray-600">
             <Users size={64} strokeWidth={1} className="text-primary opacity-30 mb-4" />
             <p className="font-bold text-lg dark:text-white text-gray-600">Cộng tác cùng nhau</p>
             <p className="text-sm mt-1">Chọn một nhóm để bắt đầu</p>

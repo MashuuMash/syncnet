@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, MoreVertical, UserMinus, Info, Smile, ChevronRight as ChevronRightIcon, UserPlus, Users2, Check, Hash, Trash2, MessageCircle } from 'lucide-react';
+import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, MoreVertical, UserMinus, Info, Smile, ChevronRight as ChevronRightIcon, ChevronLeft, UserPlus, Users2, Check, Hash, Trash2, MessageCircle } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
@@ -815,9 +815,9 @@ export default function Chat({ isArchiveMode = false }) {
     };
 
     return (
-        <div className="flex h-full bg-white dark:bg-transparent overflow-hidden">
-            {/* Sidebar List */}
-            <div className="w-80 border-r dark:border-white/10 flex flex-col bg-gray-50/50 dark:bg-black/20">
+        <div className="flex h-full bg-white dark:bg-cyber-bg overflow-hidden relative w-full">
+            {/* Sidebar (Contacts) */}
+            <div className={`${selectedUser ? 'hidden md:flex' : 'flex'} w-full md:w-80 border-r dark:border-white/10 flex flex-col bg-gray-50/50 dark:bg-black/20`}>
                 <div className="p-4 border-b dark:border-white/10">
                     <h2 className="text-xl font-bold dark:text-white mb-4">Messages</h2>
                     <div className="relative">
@@ -924,7 +924,7 @@ export default function Chat({ isArchiveMode = false }) {
             </div>
 
             {/* Chat Area Container */}
-            <div className="flex-1 flex overflow-hidden bg-white dark:bg-transparent h-full">
+            <div className={`${selectedUser ? 'flex' : 'hidden md:flex'} flex-1 flex overflow-hidden bg-white dark:bg-transparent h-full relative`}>
                 {/* Main Column (Header + Messages + Input) */}
                 <div className="flex-1 flex flex-col min-w-0 border-r dark:border-white/5 relative">
                     {selectedUser?.isGroup ? (
@@ -935,8 +935,15 @@ export default function Chat({ isArchiveMode = false }) {
                     ) : selectedUser ? (
                         <>
                             {/* Header */}
-                            <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md z-10 shrink-0">
+                            <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md z-40 shrink-0">
                                 <div className="flex items-center gap-3">
+                                    {/* Back Button for Mobile */}
+                                    <button 
+                                        onClick={() => setSelectedUser(null)}
+                                        className="md:hidden p-2 -ml-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-500"
+                                    >
+                                        <ChevronLeft size={24} />
+                                    </button>
                                     <div className="relative">
                                         <img
                                             src={selectedUser.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedUser.name || 'U')}&background=6366f1&color=fff`}
@@ -1191,7 +1198,12 @@ export default function Chat({ isArchiveMode = false }) {
 
                 {/* Right Sidebar */}
                 {selectedUser && showInfoSidebar && (
-                    <div className="w-80 bg-white/60 dark:bg-black/20 backdrop-blur-2xl flex flex-col border-l dark:border-white/5 z-30 overflow-y-auto animate-in slide-in-from-right duration-300">
+                    <div className="fixed inset-0 z-[100] md:relative md:inset-auto md:z-30 w-full md:w-80 bg-white dark:bg-[#1a1a1a] md:bg-white/60 md:dark:bg-black/20 md:backdrop-blur-2xl flex flex-col border-l dark:border-white/5 overflow-y-auto animate-in slide-in-from-right duration-300">
+                        {/* Mobile Header for Sidebar */}
+                        <div className="md:hidden flex items-center justify-between p-4 border-b dark:border-white/10">
+                            <h3 className="font-bold dark:text-white">Thông tin</h3>
+                            <button onClick={() => setShowInfoSidebar(false)} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500"><X size={20} /></button>
+                        </div>
 
                         {/* ── Profile Header ── */}
                         <div className="flex flex-col items-center pt-8 pb-6 px-6">

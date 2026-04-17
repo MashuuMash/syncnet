@@ -35,7 +35,7 @@ export default function MainLayout() {
     <div className="flex min-h-screen bg-gray-50 dark:bg-cyber-bg transition-colors duration-300">
       <div className="scanline" /> 
       <Sidebar />
-      <main className="flex-1 h-screen overflow-hidden flex flex-col">
+      <main className="flex-1 h-screen overflow-hidden flex flex-col pb-16 md:pb-0">
         <Outlet />
       </main>
       <GlobalCallOverlay />
