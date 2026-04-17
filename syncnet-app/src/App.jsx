@@ -12,6 +12,7 @@ import Groups from './pages/Groups'
 import Settings from './pages/Settings'
 import CallContainer from './pages/call/CallContainer'
 import NotFound from './pages/NotFound'
+import { CallProvider } from './context/CallContext'
 import GlobalCallManager from './components/call/GlobalCallManager'
 
 // Services
@@ -86,25 +87,10 @@ function App() {
   // ================== SOCKET ==================
   useEffect(() => {
     const token = localStorage.getItem("token")
-    if (!token) return // ❗ Không init socket nếu chưa login
+    if (!token) return
 
-    const socket = socketService.getSocket()
-    if (!socket) return
-
-    // ===== CALL EVENTS =====
-    socket.on('call:incoming', (data) => {
-      window.dispatchEvent(new CustomEvent('incoming_call', { detail: data }))
-    })
-
-    socket.on('call:end', (data) => {
-      window.dispatchEvent(new CustomEvent('call_end', { detail: data }))
-    })
-
-    return () => {
-      socket.off('call:incoming')
-      socket.off('call:end')
-    }
-
+    socketService.getSocket()
+    // Socket listeners for calls moved to CallContext.jsx
   }, [location.pathname]) // re-init sau login
 
   // ================== LOADING ==================
@@ -114,55 +100,54 @@ function App() {
 
   // ================== ROUTES ==================
   return (
-    <Routes>
+    <CallProvider>
+      <Routes>
 
-      {/* PUBLIC ROUTES */}
-      <Route 
-        path="/login" 
-        element={
-          <PublicRoute>
-            <Login />
-          </PublicRoute>
-        } 
-      />
+        {/* PUBLIC ROUTES */}
+        <Route 
+          path="/login" 
+          element={
+            <PublicRoute>
+              <Login />
+            </PublicRoute>
+          } 
+        />
 
-      <Route 
-        path="/register" 
-        element={
-          <PublicRoute>
-            <Register />
-          </PublicRoute>
-        } 
-      />
+        <Route 
+          path="/register" 
+          element={
+            <PublicRoute>
+              <Register />
+            </PublicRoute>
+          } 
+        />
 
-      {/* PROTECTED ROUTES */}
-      <Route 
-        path="/" 
-        element={
-          <ProtectedRoute>
-            <>
+        {/* PROTECTED ROUTES */}
+        <Route 
+          path="/" 
+          element={
+            <ProtectedRoute>
               <MainLayout />
-              <GlobalCallManager />
-            </>
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<Dashboard />} />
-        <Route path="chat" element={<Chat />} />
-        <Route path="archive" element={<Chat isArchiveMode={true} />} />
-        <Route path="friends" element={<Friends />} />
-        <Route path="groups" element={<Groups />} />
-        <Route path="settings" element={<Settings />} />
-      </Route>
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<Dashboard />} />
+          <Route path="chat" element={<Chat />} />
+          <Route path="archive" element={<Chat isArchiveMode={true} />} />
+          <Route path="friends" element={<Friends />} />
+          <Route path="groups" element={<Groups />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
 
-      {/* CALL ROUTES (GIỮ NGUYÊN - KHÔNG PROTECT) */}
-      <Route path="/call" element={<CallContainer isVideo={false} />} />
-      <Route path="/video-call" element={<CallContainer isVideo={true} />} />
+        {/* CALL ROUTES (GIỮ NGUYÊN - KHÔNG PROTECT) */}
+        <Route path="/call" element={<CallContainer isVideo={false} />} />
+        <Route path="/video-call" element={<CallContainer isVideo={true} />} />
 
-      {/* 404 */}
-      <Route path="*" element={<NotFound />} />
+        {/* 404 */}
+        <Route path="*" element={<NotFound />} />
 
-    </Routes>
+      </Routes>
+    </CallProvider>
   )
 }
 

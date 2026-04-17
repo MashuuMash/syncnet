@@ -13,6 +13,8 @@ export default function Friends() {
   const [showUnfriendModal, setShowUnfriendModal] = useState(false);
   const [unfriendConfirm, setUnfriendConfirm] = useState(null);
   const [viewingProfileId, setViewingProfileId] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 6;
   const navigate = useNavigate();
 
   const fetchUsers = async () => {
@@ -51,6 +53,9 @@ export default function Friends() {
       }
     }
   }, [search]);
+
+  // Reset ve trang 1 khi doi tab hoac tim kiem
+  useEffect(() => { setCurrentPage(1); }, [activeTab, search]);
 
   const handleChat = (user) => navigate('/chat', { state: { selectedUser: user } });
 
@@ -100,6 +105,12 @@ export default function Friends() {
       }
   }
 
+  const totalPages = Math.ceil(displayUsers.length / PAGE_SIZE);
+  const paginatedUsers = displayUsers.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
+
   return (
     <div className="p-8 max-w-5xl mx-auto w-full h-full flex flex-col">
       <div className="flex justify-between items-center mb-8">
@@ -123,7 +134,7 @@ export default function Friends() {
             {[
                 { id: 'FRIENDS', label: 'Friends', icon: UsersIcon },
                 { id: 'REQUESTS', label: 'Incoming', icon: Inbox, badge: currentUser.friendRequests.length },
-                { id: 'PENDING', label: 'Pending', icon: Clock }
+                { id: 'PENDING', label: 'Pending', icon: Clock, badge: users.filter(u => u.friendRequests?.includes(currentUser._id)).length }
             ].map(tab => (
                 <button
                     key={tab.id}
@@ -146,7 +157,7 @@ export default function Friends() {
 
       <div className="flex-1 overflow-y-auto pr-2">
         <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
-          {displayUsers.length > 0 ? displayUsers.map(u => {
+          {displayUsers.length > 0 ? paginatedUsers.map(u => {
             const isFriend = currentUser.friends.includes(u._id);
             const hasSentMeRequest = currentUser.friendRequests.includes(u._id);
             const iSentThemRequest = u.friendRequests?.includes(currentUser._id);
@@ -235,6 +246,46 @@ export default function Friends() {
           )}
         </div>
       </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between mt-6 pt-4 border-t dark:border-white/10">
+          <p className="text-sm text-gray-400">
+            Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, displayUsers.length)} of {displayUsers.length}
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              disabled={currentPage === 1}
+              className="px-4 py-2 text-sm font-bold rounded-xl bg-white dark:bg-white/5 border dark:border-white/10 text-gray-600 dark:text-gray-300 disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-white/10 transition-all"
+            >
+              Previous
+            </button>
+
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
+              <button
+                key={page}
+                onClick={() => setCurrentPage(page)}
+                className={`w-9 h-9 text-sm font-bold rounded-xl transition-all ${
+                  page === currentPage
+                    ? 'bg-primary text-white shadow-md'
+                    : 'bg-white dark:bg-white/5 border dark:border-white/10 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/10'
+                }`}
+              >
+                {page}
+              </button>
+            ))}
+
+            <button
+              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              disabled={currentPage === totalPages}
+              className="px-4 py-2 text-sm font-bold rounded-xl bg-white dark:bg-white/5 border dark:border-white/10 text-gray-600 dark:text-gray-300 disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-white/10 transition-all"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Unfriend Modal */}
       {showUnfriendModal && unfriendConfirm && (

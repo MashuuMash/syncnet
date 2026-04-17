@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Phone, X } from 'lucide-react';
 import api from '../../lib/axios';
 import { socketService } from '../../lib/socket';
 import CallContainer from '../../pages/call/CallContainer';
 
 export default function GlobalCallManager() {
+  const location = useLocation();
   const callStateRef = useRef(null);
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
@@ -16,13 +18,36 @@ export default function GlobalCallManager() {
   const [remoteStream, setRemoteStream] = useState(null);
 
   const ringtoneRef = useRef(new Audio(window.location.origin + '/sounds/ringtone.mp3'));
+  const lastSfxAtRef = useRef(0);
+  const sfxCallConnectRef = useRef(new Audio(window.location.origin + '/sounds/call_connect.mp3'));
+  const sfxCallEndRef = useRef(new Audio(window.location.origin + '/sounds/call_end.mp3'));
+  const sfxCallRejectedRef = useRef(new Audio(window.location.origin + '/sounds/call_rejected.mp3'));
+  const sfxErrorRef = useRef(new Audio(window.location.origin + '/sounds/error.mp3'));
+
+  const playSfx = (audioRef, { volume = 0.6, throttleMs = 200 } = {}) => {
+    const now = Date.now();
+    if (now - lastSfxAtRef.current < throttleMs) return;
+    lastSfxAtRef.current = now;
+    try {
+      const a = audioRef.current;
+      if (!a) return;
+      a.volume = volume;
+      a.currentTime = 0;
+      a.play().catch(() => {});
+    } catch {}
+  };
 
   useEffect(() => {
     callStateRef.current = callState;
   }, [callState]);
 
+  const isChatRoute = location.pathname === '/chat' || location.pathname === '/archive';
+  // If we're inside chat/archive and not already handling a call globally, let Chat.jsx own the call UI.
+  const enabled = !isChatRoute || !!callStateRef.current;
+
   // Socket listener for ICE (needed even outside /chat)
   useEffect(() => {
+    if (!enabled) return;
     const socket = socketService.getSocket();
     if (!socket) return;
 
@@ -39,10 +64,11 @@ export default function GlobalCallManager() {
 
     socket.on('call:ice', handleIce);
     return () => socket.off('call:ice', handleIce);
-  }, []);
+  }, [enabled]);
 
   // Global window events dispatched by App.jsx
   useEffect(() => {
+    if (!enabled) return;
     const handleIncoming = (e) => {
       const { from, offer, isVideo, fromName, fromAvatar } = e.detail || {};
       if (!from || !offer) return;
@@ -102,7 +128,7 @@ export default function GlobalCallManager() {
       window.removeEventListener('incoming_call', handleIncoming);
       window.removeEventListener('call_end', handleCallEnd);
     };
-  }, []);
+  }, [enabled]);
 
   const cleanupCall = () => {
     peerRef.current?.close();
@@ -127,6 +153,7 @@ export default function GlobalCallManager() {
     if (!remoteEnd && targetId) {
       socket?.emit('call:end', { to: targetId });
     }
+    playSfx(sfxCallEndRef, { volume: 0.5, throttleMs: 400 });
     cleanupCall();
   };
 
@@ -135,14 +162,20 @@ export default function GlobalCallManager() {
     const socket = socketService.getSocket();
     if (!socket) return;
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
-      },
-      video: incomingCall.isVideo
-    });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        },
+        video: incomingCall.isVideo
+      });
+    } catch (err) {
+      playSfx(sfxErrorRef, { volume: 0.6, throttleMs: 400 });
+      throw err;
+    }
 
     localStreamRef.current = stream;
 
@@ -185,9 +218,11 @@ export default function GlobalCallManager() {
     ringtoneRef.current.pause();
     ringtoneRef.current.currentTime = 0;
 
+    playSfx(sfxCallConnectRef, { volume: 0.5, throttleMs: 400 });
     setCallState('in-call');
   };
 
+  if (!enabled) return null;
   if (callState !== 'incoming' && callState !== 'in-call') return null;
 
   if (callState === 'in-call') {
@@ -231,6 +266,7 @@ export default function GlobalCallManager() {
             onClick={() => {
               const socket = socketService.getSocket();
               socket?.emit('call:end', { to: incomingCall?.from, rejected: true });
+              playSfx(sfxCallRejectedRef, { volume: 0.6, throttleMs: 400 });
               endCall({ remoteEnd: false });
             }}
             className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"

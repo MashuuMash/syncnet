@@ -5,128 +5,179 @@ export default function CallContainer({ userName, isVideo = false, localStream, 
 
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
+  const audioRef = useRef(null);
 
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
 
-  // attach LOCAL stream
   useEffect(() => {
-    if (
-      localVideoRef.current &&
-      localStream &&
-      localStream instanceof MediaStream
-    ) {
+    if (localVideoRef.current && localStream instanceof MediaStream) {
       localVideoRef.current.srcObject = localStream;
     }
   }, [localStream]);
 
-  // attach REMOTE stream
   useEffect(() => {
-  if (remoteVideoRef.current && remoteStream) {
-    remoteVideoRef.current.srcObject = remoteStream;
+    if (remoteVideoRef.current && remoteStream) {
+      remoteVideoRef.current.srcObject = remoteStream;
+    }
+    if (audioRef.current && remoteStream) {
+      audioRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream]);
 
-    remoteVideoRef.current.onloadedmetadata = () => {
-      remoteVideoRef.current.play().catch(err => {
-        console.log("Autoplay blocked:", err);
-      });
-    };
-  }
-}, [remoteStream]);
-
-  // MIC toggle
   const toggleMic = () => {
-    localStream?.getAudioTracks().forEach(track => {
-      track.enabled = !track.enabled;
-    });
+    localStream?.getAudioTracks().forEach(t => { t.enabled = !t.enabled; });
     setMicOn(prev => !prev);
   };
 
-  // CAM toggle
   const toggleCam = () => {
-    localStream?.getVideoTracks().forEach(track => {
-      track.enabled = !track.enabled;
-    });
+    localStream?.getVideoTracks().forEach(t => { t.enabled = !t.enabled; });
     setCamOn(prev => !prev);
   };
 
   return (
-    <div className="fixed inset-0 bg-black z-50 flex flex-col items-center justify-center">
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1000,
+        backgroundColor: '#000',
+        display: 'grid',
+        gridTemplateRows: '1fr 96px',
+        overflow: 'hidden',
+      }}
+    >
+      {/* === ROW 1: Video area === */}
+      <div style={{ position: 'relative', overflow: 'hidden' }}>
 
-      {/* HEADER GIỮ NGUYÊN */}
-      <div className="absolute top-8 left-8 flex items-center gap-4">
-        <div className="w-12 h-12 rounded-full bg-primary/20" />
-        <div>
-          <h3 className="text-white font-bold text-lg">{userName || 'Unknown'}</h3>
-          <p className="text-primary text-sm">In call...</p>
+        {/* Header name tag */}
+        <div style={{ position: 'absolute', top: 24, left: 24, zIndex: 10, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{
+            width: 40, height: 40, borderRadius: '50%',
+            background: 'rgba(255,255,255,0.15)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            color: '#fff', fontWeight: 700, fontSize: 14
+          }}>
+            {userName?.charAt(0)?.toUpperCase() || '?'}
+          </div>
+          <div>
+            <div style={{ color: '#fff', fontWeight: 700, fontSize: 15, lineHeight: '1.2' }}>{userName || 'Unknown'}</div>
+            <div style={{ color: '#4ade80', fontSize: 12 }}>In call...</div>
+          </div>
         </div>
-      </div>
 
-      {/* MAIN */}
-      <div className="flex-1 w-full flex items-center justify-center">
-        <audio
-              autoPlay
-              playsInline
-              ref={(el) => {
-                if (el && remoteStream) {
-                  el.srcObject = remoteStream;
+        {/* Hidden audio for remote */}
+        <audio ref={audioRef} autoPlay playsInline style={{ display: 'none' }} />
 
-                  el.onloadedmetadata = () => {
-                    el.play().catch(err => {
-                      console.log("Audio autoplay blocked:", err);
-                    });
-                  };
-                }
-              }}
-            />
         {isVideo ? (
-          <div className="relative w-full h-full flex items-center justify-center">
-
-            {/*REMOTE VIDEO (replace div) */}
+          <>
+            {/* Remote video — fills entire area */}
             <video
               ref={remoteVideoRef}
               autoPlay
               playsInline
-              //muted={false}
-              controls={false}
-              className="w-full h-full object-cover"
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
             />
-            
 
-            {/*LOCAL VIDEO (replace div) */}
+            {/* Local video — picture-in-picture */}
             <video
               ref={localVideoRef}
               autoPlay
               playsInline
               muted
-              className="absolute bottom-24 right-8 w-48 h-32 bg-black border-2 border-white/20 rounded-xl overflow-hidden shadow-2xl"
+              style={{
+                position: 'absolute',
+                bottom: 12,
+                right: 12,
+                width: 160,
+                height: 112,
+                objectFit: 'cover',
+                borderRadius: 12,
+                border: '2px solid rgba(255,255,255,0.2)',
+                background: '#111',
+                boxShadow: '0 4px 24px rgba(0,0,0,0.5)',
+              }}
             />
-
-          </div>
+          </>
         ) : (
-          <div className="w-40 h-40 rounded-full bg-linear-to-tr from-primary to-blue-500 flex items-center justify-center shadow-[0_0_50px_rgba(88,101,242,0.3)]">
-            {/* giữ nguyên */}
+          /* Audio call avatar */
+          <div style={{
+            position: 'absolute', inset: 0,
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+            gap: 16
+          }}>
+            <div style={{
+              width: 112, height: 112, borderRadius: '50%',
+              background: 'linear-gradient(135deg, #6366f1, #3b82f6)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              boxShadow: '0 0 60px rgba(99,102,241,0.4)',
+            }}>
+              <span style={{ color: '#fff', fontSize: 40, fontWeight: 700 }}>
+                {userName?.charAt(0)?.toUpperCase() || '?'}
+              </span>
+            </div>
+            <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: 14 }}>Audio call in progress</p>
           </div>
         )}
       </div>
 
-      {/* CONTROLS */}
-      <div className="p-12 flex gap-6">
+      {/* === ROW 2: Controls — always exactly 96px tall === */}
+      <div style={{
+        height: 96,
+        background: 'rgba(10,10,10,0.85)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 20,
+        flexShrink: 0,
+      }}>
 
-        {/*MIC */}
-        <button onClick={toggleMic} className="p-4 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors">
-          {micOn ? <Mic size={24} /> : <MicOff size={24} />}
+        {/* Mic */}
+        <button
+          onClick={toggleMic}
+          style={{
+            width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
+            background: micOn ? 'rgba(255,255,255,0.15)' : 'rgba(239,68,68,0.8)',
+            color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            transition: 'transform 0.15s, background 0.2s',
+          }}
+          onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.1)'}
+          onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
+        >
+          {micOn ? <Mic size={22} /> : <MicOff size={22} />}
         </button>
 
-        {/* CAM */}
+        {/* Camera (video only) */}
         {isVideo && (
-          <button onClick={toggleCam} className="p-4 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors">
-            {camOn ? <Video size={24} /> : <VideoOff size={24} />}
+          <button
+            onClick={toggleCam}
+            style={{
+              width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
+              background: camOn ? 'rgba(255,255,255,0.15)' : 'rgba(239,68,68,0.8)',
+              color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              transition: 'transform 0.15s, background 0.2s',
+            }}
+            onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.1)'}
+            onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
+          >
+            {camOn ? <Video size={22} /> : <VideoOff size={22} />}
           </button>
         )}
 
-        {/* END */}
-        <button onClick={onEndCall} className="p-4 bg-red-500 hover:bg-red-600 rounded-full text-white transition-all transform hover:scale-110">
-          <PhoneOff size={24} />
+        {/* End call */}
+        <button
+          onClick={onEndCall}
+          style={{
+            width: 56, height: 56, borderRadius: '50%', border: 'none', cursor: 'pointer',
+            background: '#ef4444',
+            color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            transition: 'transform 0.15s, background 0.2s',
+            boxShadow: '0 4px 16px rgba(239,68,68,0.5)',
+          }}
+          onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.1)'}
+          onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
+        >
+          <PhoneOff size={22} />
         </button>
 
       </div>

@@ -4,9 +4,10 @@ import { useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 import EmojiPicker from 'emoji-picker-react';
-import CallContainer from './call/CallContainer';
+// import CallContainer from './call/CallContainer'; // Not needed anymore
 import ProfilePopup from '../components/ProfilePopup';
 import GroupChatContainer from '../components/chat/GroupChatContainer';
+import { useCall } from '../context/CallContext';
 
 export default function Chat({ isArchiveMode = false }) {
     const location = useLocation();
@@ -34,8 +35,8 @@ export default function Chat({ isArchiveMode = false }) {
     const [selectedNewMembers, setSelectedNewMembers] = useState([]);
     const [isAddingMembers, setIsAddingMembers] = useState(false);
     const [sentRequests, setSentRequests] = useState(new Set());
-    const callStateRef = useRef(null);
-    const callTimeoutRef = useRef(null);
+    // Call logic moved to CallContext.jsx
+    const { startCall, callState } = useCall();
     const archiveChat = async (e, userId) => {
         e.stopPropagation();
         try {
@@ -104,8 +105,47 @@ export default function Chat({ isArchiveMode = false }) {
     const [showReactionPicker, setShowReactionPicker] = useState(null); // picker emoji
     const [showReactionDetail, setShowReactionDetail] = useState(null); // { messageId: string }
     const [showRemoveMenu, setShowRemoveMenu] = useState(null); // { messageId: string }
-    const [remoteStream, setRemoteStream] = useState(null);
     const callSavedRef = useRef(false);
+
+    // ===== SOUND EFFECTS =====
+    const isTabActiveRef = useRef(true);
+    const lastSfxAtRef = useRef(0);
+    const sfxSentRef = useRef(new Audio(window.location.origin + '/sounds/message_sent.mp3'));
+    const sfxReceiveInChatRef = useRef(new Audio(window.location.origin + '/sounds/message_receive_inchat.mp3'));
+    const sfxReceiveOtherTabRef = useRef(new Audio(window.location.origin + '/sounds/message_receive_othertab.mp3'));
+    const currentPathRef = useRef(location.pathname);
+
+    useEffect(() => {
+        currentPathRef.current = location.pathname;
+    }, [location.pathname]);
+
+    useEffect(() => {
+        const update = () => {
+            isTabActiveRef.current = document.visibilityState === 'visible' && document.hasFocus();
+        };
+        update();
+        document.addEventListener('visibilitychange', update);
+        window.addEventListener('focus', update);
+        window.addEventListener('blur', update);
+        return () => {
+            document.removeEventListener('visibilitychange', update);
+            window.removeEventListener('focus', update);
+            window.removeEventListener('blur', update);
+        };
+    }, []);
+
+    const playSfx = (audioRef, { volume = 0.6, throttleMs = 120 } = {}) => {
+        const now = Date.now();
+        if (now - lastSfxAtRef.current < throttleMs) return;
+        lastSfxAtRef.current = now;
+        try {
+            const a = audioRef.current;
+            if (!a) return;
+            a.volume = volume;
+            a.currentTime = 0;
+            a.play().catch(() => { });
+        } catch { }
+    };
     // ===== FILE TYPE DETECT =====
     const getFileType = (file) => {
         if (!file) return 'text';
@@ -128,131 +168,23 @@ export default function Chat({ isArchiveMode = false }) {
         selectedUserRef.current = selectedUser;
     }, [selectedUser]);
 
-    const [callState, setCallState] = useState(null);
-    // null | 'calling' | 'incoming' | 'in-call'
-    const callMetaRef = useRef({
-        clicker: false,
-        targetUserId: null,
-        accepted: false
-    });
-
-    const [incomingCall, setIncomingCall] = useState(null);
-
-    const callStartTimeRef = useRef(null);
-    const [callType, setCallType] = useState(null);
-    const [callStatus, setCallStatus] = useState(null);
-
-    const peerRef = useRef(null);
-    const localStreamRef = useRef(null);
-    const remoteStreamRef = useRef(null);
-    const pendingCandidatesRef = useRef([]);
-    const ringtoneRef = useRef(
-        new Audio(window.location.origin + '/sounds/ringtone.mp3')
-    );
-
-    const ringbackRef = useRef(
-        new Audio(window.location.origin + '/sounds/ringback.mp3')
-    );
     useEffect(() => {
-        callStateRef.current = callState;
-    }, [callState]);
+        // Updated handler for call history to refresh messages
+        const handleHistoryUpdate = (e) => {
+            const newMsg = e.detail;
+            if (selectedUserRef.current && normalizeId(newMsg.receiverId) === normalizeId(selectedUserRef.current._id)) {
+                setMessages(prev => {
+                    if (prev.some(m => m._id === newMsg._id)) return prev;
+                    return [...prev, newMsg];
+                });
+            }
+        };
+
+        window.addEventListener('call_history_updated', handleHistoryUpdate);
+        return () => window.removeEventListener('call_history_updated', handleHistoryUpdate);
+    }, []);
     // Init Contacts Sideba  // 1. Initial Listeners (Incoming Calls)
-    useEffect(() => {
-        const handleIncoming = (e) => {
-            const { from, offer, isVideo, fromName, fromAvatar } = e.detail;
-            if (callStateRef.current) {
-                const socket = socketService.getSocket();
-
-                socket.emit('call:end', {
-                    to: from,
-                    rejected: true,
-                    busy: true
-                });
-
-                return;
-            }
-            ringtoneRef.current.loop = true;
-            ringtoneRef.current.play().catch(() => { });
-
-            // Try to resolve caller info from sidebar cache if server didn't send it
-            const callerFromContacts = contacts.find(
-                (c) => !c?.isGroup && normalizeId(c?._id) === normalizeId(from)
-            );
-
-            const resolvedFromName =
-                fromName ||
-                callerFromContacts?.name ||
-                'Unknown';
-
-            const resolvedFromAvatar =
-                fromAvatar ||
-                callerFromContacts?.avatar ||
-                `https://ui-avatars.com/api/?name=${encodeURIComponent(resolvedFromName || 'U')}&background=22c55e&color=fff`;
-
-            callMetaRef.current = {
-                clicker: false,
-                targetUserId: from,
-                accepted: false,
-                remoteEnd: false,
-                rejected: false
-            };
-
-            // If we still don't have a real avatar, fetch once from API
-            if (!fromAvatar && !callerFromContacts?.avatar) {
-                api.get(`/users/${from}`)
-                    .then((res) => {
-                        const u = res.data;
-                        setIncomingCall({
-                            from,
-                            offer,
-                            isVideo,
-                            fromName: u?.name || resolvedFromName,
-                            fromAvatar: u?.avatar || resolvedFromAvatar
-                        });
-                    })
-                    .catch(() => {
-                        setIncomingCall({
-                            from,
-                            offer,
-                            isVideo,
-                            fromName: resolvedFromName,
-                            fromAvatar: resolvedFromAvatar
-                        });
-                    });
-            } else {
-                setIncomingCall({
-                    from,
-                    offer,
-                    isVideo,
-                    fromName: resolvedFromName,
-                    fromAvatar: resolvedFromAvatar
-                });
-            }
-            setCallType(isVideo ? 'video' : 'audio');
-            setCallState('incoming');
-        };
-
-        const handleCallEnd = (e) => {
-            const { rejected } = e.detail || {};
-
-            callMetaRef.current.remoteEnd = true;
-
-            if (rejected) {
-                setCallStatus('rejected');
-            }
-
-            // ❗ KHÔNG cleanup ở đây
-            endCall();
-        };
-
-        window.addEventListener('incoming_call', handleIncoming);
-        window.addEventListener('call_end', handleCallEnd);
-
-        return () => {
-            window.removeEventListener('incoming_call', handleIncoming);
-            window.removeEventListener('call_end', handleCallEnd);
-        };
-    }, [incomingCall]); // Dependency on incomingCall for closure in saveCallMessage
+    // Removed old incoming_call listeners as they are now handled by CallContext.jsx
 
     // 2. Sidebar Fetching & State Reset
     useEffect(() => {
@@ -318,7 +250,7 @@ export default function Chat({ isArchiveMode = false }) {
                     return -1;
                 }).map(c => ({
                     ...c,
-                    lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : 'Hãy gửi lời chào đầu tiên!'),
+                    lastMessage: convMap[c._id]?.lastMessage || (c.isGroup ? 'Group Chat' : ''),
                     lastTime: convMap[c._id]?.time ? formatTime(convMap[c._id].time) : ''
                 }));
 
@@ -415,6 +347,22 @@ export default function Chat({ isArchiveMode = false }) {
 
             // ===== MAIN LOGIC =====
             if (isCurrentConversation) {
+                // Receive SFX: only for messages from other people
+                if (senderIdStr && senderIdStr !== currentUser._id) {
+                    const path = currentPathRef.current;
+                    const isChatRoute = path === '/chat' || path === '/archive';
+
+                    // Rule:
+                    // - In-chat sound only when user is on /chat or /archive AND tab is active
+                    // - Other-tab sound only when user is on other routes (Dashboard/Friends/Settings/Groups...)
+                    if (isChatRoute) {
+                        if (isTabActiveRef.current) {
+                            playSfx(sfxReceiveInChatRef, { volume: 0.45 });
+                        }
+                    } else {
+                        playSfx(sfxReceiveOtherTabRef, { volume: 0.65 });
+                    }
+                }
 
                 setMessages(prev => {
                     if (prev.some(m => m._id === msg._id)) return prev;
@@ -495,79 +443,7 @@ export default function Chat({ isArchiveMode = false }) {
         };
 
         socket.on('receive_message', handleReceive);
-        // ===== CALL SIGNALING LISTENERS =====
-
-        // nhận answer từ receiver
-        socket.on('call:answer', async ({ answer }) => {
-            const peer = peerRef.current;
-            if (!peer) return;
-
-            await peer.setRemoteDescription(new RTCSessionDescription(answer));
-
-            // add ICE pending
-            pendingCandidatesRef.current.forEach(async c => {
-                await peer.addIceCandidate(new RTCIceCandidate(c));
-            });
-            pendingCandidatesRef.current = [];
-            callMetaRef.current.accepted = true;
-            // QUAN TRỌNG: chuyển state
-            setCallState('in-call');
-            setCallStatus('in-call');
-            ringbackRef.current.pause();
-            ringbackRef.current.currentTime = 0;
-        });
-
-        // nhận ICE
-        socket.on('call:ice', async ({ candidate }) => {
-            const peer = peerRef.current;
-            if (!peer) return;
-
-            if (peer.remoteDescription) {
-                await peer.addIceCandidate(new RTCIceCandidate(candidate));
-            } else {
-                pendingCandidatesRef.current.push(candidate);
-            }
-        });
-
-        // ===== CALL END (CRITICAL FIX) =====
-        /*socket.on('call:end', ({ rejected, busy }) => {
-        console.log("call:end received", { rejected, busy });
-    
-        // Nếu đang là caller
-        if (callMetaRef.current.clicker) {
-            // đánh dấu trạng thái
-            if (callSavedRef.current) {
-                cleanupCall();
-                return;
-                }
-            if (rejected) {
-            setCallStatus('rejected');
-            }
-    
-            // QUAN TRỌNG: trigger endCall()
-            endCall();
-        } else {
-            // receiver chỉ cleanup
-            cleanupCall();
-        }*/
-        socket.on('call:end', ({ rejected, busy }) => {
-            console.log("call:end received", { rejected, busy });
-            callMetaRef.current.remoteEnd = true;
-            // Nếu đang là caller
-            /*if (callSavedRef.current) {
-                cleanupCall();
-                return;
-            }*/
-
-            if (rejected) {
-                callMetaRef.current.rejected = true;
-                setCallStatus('rejected');
-            }
-
-            // QUAN TRỌNG: LUÔN endCall()
-            endCall();
-
-        });
+        // Old call listeners removed
         socket.on('messages_seen', handleSeen);
         socket.on('user_status_change', handlePresence);
         socket.on('online_users', handleOnlineUsers);
@@ -784,6 +660,7 @@ export default function Chat({ isArchiveMode = false }) {
                     : { content: inputText, receiverId: selectedUser._id };
 
                 const res = await api.post('/messages', payload);
+                playSfx(sfxSentRef, { volume: 0.35 });
                 setMessages(prev => {
                     if (prev.some(m => m._id === res.data._id)) return prev;
                     return [...prev, res.data];
@@ -829,6 +706,7 @@ export default function Chat({ isArchiveMode = false }) {
 
                 const results = await Promise.all(messagePromises);
                 const messagesData = results.map(r => r.data);
+                playSfx(sfxSentRef, { volume: 0.35 });
 
                 //setMessages(prev => [...prev, ...messagesData]);
 
@@ -896,298 +774,10 @@ export default function Chat({ isArchiveMode = false }) {
             });
     };
 
-    // ==================== SỬA HÀM startCall ====================
-    const startCall = async (isVideo = false) => {
-        try {
-            const socket = socketService.getSocket();
-
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true
-                },
-                video: isVideo
-            });
-
-            localStreamRef.current = stream;
-
-            const peer = new RTCPeerConnection({
-                iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
-            });
-            peerRef.current = peer;
-
-            stream.getTracks().forEach(track => peer.addTrack(track, stream));
-
-            peer.ontrack = (event) => {
-                if (event.streams[0]) {
-                    setRemoteStream(event.streams[0]);
-                }
-            };
-
-            peer.onicecandidate = (e) => {
-                if (e.candidate) {
-                    socket.emit('call:ice', {
-                        to: selectedUser._id,
-                        candidate: e.candidate
-                    });
-                }
-            };
-
-            const offer = await peer.createOffer();
-            await peer.setLocalDescription(offer);
-
-            socket.emit('call:offer', {
-                to: selectedUser._id,
-                offer,
-                isVideo
-            });
-            ringbackRef.current.loop = true;
-            ringbackRef.current.play().catch(() => { });
-
-            setCallState('calling');
-            setCallType(isVideo ? 'video' : 'audio');
-            callMetaRef.current = {
-                clicker: true,
-                targetUserId: selectedUser._id,
-                accepted: false,
-                remoteEnd: false,
-                rejected: false
-            };
-            callStartTimeRef.current = Date.now();
-            callSavedRef.current = false;        // ← SỬA LỖI Ở ĐÂY
-            // CLEAR timeout cũ trước
-            if (callTimeoutRef.current) {
-                clearTimeout(callTimeoutRef.current);
-            }
-
-            // tạo timeout mới
-            callTimeoutRef.current = setTimeout(() => {
-                if (callStateRef.current === 'calling') {
-                    callMetaRef.current.endedBy = 'timeout';
-                    endCall();
-                }
-            }, 10000);
-        } catch (err) {
-            console.error("Start call failed:", err);
-        }
+    const handleStartCall = (isVideo = false) => {
+        if (!selectedUser) return;
+        startCall(selectedUser._id, isVideo, selectedUser.name, selectedUser.avatar);
     };
-
-    const acceptCall = async () => {
-        const socket = socketService.getSocket();
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true
-            },
-            video: incomingCall.isVideo
-        });
-
-        stream.getAudioTracks().forEach(track => {
-            track.enabled = true;
-        });
-
-        localStreamRef.current = stream;
-
-        const peer = new RTCPeerConnection({
-            iceServers: [
-                { urls: 'stun:stun.l.google.com:19302' }
-            ]
-        });
-        peerRef.current = peer;
-
-        stream.getTracks().forEach(track => peer.addTrack(track, stream));
-        peer.ontrack = (event) => {
-            const stream = event.streams[0];
-
-            if (stream) {
-                setTimeout(() => {
-                    remoteStreamRef.current = stream;
-                    setRemoteStream(stream);
-                }, 0);
-            }
-        };
-
-        peer.onicecandidate = (e) => {
-            if (e.candidate) {
-                socket.emit('call:ice', {
-                    to: incomingCall.from,
-                    candidate: e.candidate
-                });
-            }
-        };
-        await peer.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
-
-        pendingCandidatesRef.current.forEach(async c => {
-            await peer.addIceCandidate(new RTCIceCandidate(c));
-        });
-        pendingCandidatesRef.current = [];
-
-        //await peer.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
-
-        const answer = await peer.createAnswer();
-        await peer.setLocalDescription(answer);
-
-        socket.emit('call:answer', {
-            to: incomingCall.from,
-            answer
-        });
-        // STOP RINGTONE (receiver)
-        callMetaRef.current.accepted = true;
-        ringtoneRef.current.pause();
-        ringtoneRef.current.currentTime = 0;
-        setCallState('in-call');
-        setCallStatus('in-call');
-        callStartTimeRef.current = Date.now();
-        if (callTimeoutRef.current) {
-            clearTimeout(callTimeoutRef.current);
-            callTimeoutRef.current = null;
-        }
-    };
-    const cleanupCall = () => {
-        peerRef.current?.close();
-        localStreamRef.current?.getTracks().forEach(t => t.stop());
-
-        peerRef.current = null;
-        localStreamRef.current = null;
-        remoteStreamRef.current = null;
-
-        setRemoteStream(null);
-        setCallState(null);
-        setIncomingCall(null);
-        setCallType(null);           // ← thêm dòng này
-        //callSavedRef.current = false;
-        ringtoneRef.current.pause();
-        ringtoneRef.current.currentTime = 0;
-
-        ringbackRef.current.pause();
-        ringbackRef.current.currentTime = 0;
-        if (callTimeoutRef.current) {
-            clearTimeout(callTimeoutRef.current);
-            callTimeoutRef.current = null;
-        }
-    };
-
-    const endCall = () => {
-        const socket = socketService.getSocket();
-
-        //CHỈ RETURN nếu ĐÃ SAVE TRƯỚC ĐÓ
-        if (callSavedRef.current) {
-            cleanupCall();
-            return;
-        }
-
-        // emit signal (1 lần)
-        if (!callMetaRef.current.remoteEnd) {
-            socket.emit('call:end', {
-                to: callMetaRef.current.targetUserId
-            });
-        }
-
-        const duration = callStartTimeRef.current
-            ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
-            : 0;
-
-        let status = 'ended';
-
-        const { accepted, rejected } = callMetaRef.current;
-
-        // ===== LOGIC STATUS =====
-        /*if (!accepted) {
-          status = 'missed';
-        }
-      
-        if (remoteEnd && callStatus === 'rejected') {
-          status = 'rejected';
-        }
-      
-        if (accepted && remoteEnd) {
-          status = 'ended';
-        }*/
-        /*if (!accepted) {
-        if (remoteEnd && callStatus === 'rejected') {
-          status = 'rejected'; // receiver từ chối
-        } else {
-          status = 'missed';   // timeout hoặc caller tự end
-        }
-          else {
-        status = 'ended';
-      }
-      }*/
-
-
-        // CASE 2: ĐÃ ACCEPT → luôn là ended
-        if (!accepted) {
-            if (rejected) {
-                status = 'rejected';
-            } else {
-                status = 'missed';
-            }
-        } else {
-            status = 'ended';
-        }
-
-        // ===== SAVE (QUAN TRỌNG) =====
-        if (callMetaRef.current.clicker && !callSavedRef.current) {
-            callSavedRef.current = true;
-
-            saveCallMessage({
-                status,
-                duration: status === 'ended' ? duration : 0,
-                targetUserId: callMetaRef.current.targetUserId
-            });
-        }
-
-        // cleanup LUÔN ở CUỐI
-        cleanupCall();
-        callStartTimeRef.current = null;
-    };
-    const saveCallMessage = async ({
-        status = 'ended',
-        duration = 0,
-        targetUserId
-    }) => {
-        try {
-            if (!targetUserId) {
-                console.error("Missing targetUserId");
-                return;
-            }
-
-            const payload = {
-                receiverId: targetUserId,
-                messageType: 'call',
-                content: '',
-                fileType: null,
-                fileUrl: null,
-                fileName: null,
-                callData: {
-                    type: callType || 'audio',
-                    status,
-                    duration: Number(duration) || 0,
-                    direction: 'outgoing'
-                }
-            };
-
-            const res = await api.post('/messages', payload);
-
-            const socket = socketService.getSocket();
-            socket?.emit('send_message', res.data);
-
-            setMessages(prev => {
-                if (prev.some(m => m._id === res.data._id)) return prev;
-                return [...prev, res.data];
-            });
-
-        } catch (err) {
-            console.error("CALL MESSAGE ERROR:", err);
-        }
-    };
-
-
-
-
 
     const sendFileMessage = async (file) => {
         try {
@@ -1212,7 +802,6 @@ export default function Chat({ isArchiveMode = false }) {
             }
 
             const res = await api.post('/messages', payload);
-            //setMessages(prev => [...prev, res.data]);
             setMessages(prev => {
                 if (prev.some(m => m._id === res.data._id)) return prev;
                 return [...prev, res.data];
@@ -1367,8 +956,8 @@ export default function Chat({ isArchiveMode = false }) {
                                     </div>
                                 </div>
                                 <div className="flex gap-2">
-                                    <button onClick={() => startCall(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Phone size={20} /></button>
-                                    <button onClick={() => startCall(true)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Video size={20} /></button>
+                                    <button onClick={() => handleStartCall(false)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Phone size={20} /></button>
+                                    <button onClick={() => handleStartCall(true)} className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-primary"><Video size={20} /></button>
                                     <button onClick={() => setShowInfoSidebar(!showInfoSidebar)} className={`p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors ${showInfoSidebar ? 'bg-primary/20 text-primary' : 'text-primary'}`}><Info size={20} /></button>
                                 </div>
                             </div>
@@ -1825,85 +1414,7 @@ export default function Chat({ isArchiveMode = false }) {
                 </div>
             )}
 
-            {callState === 'calling' && (
-                <div className="fixed inset-0 bg-black/80 backdrop-blur-2xl flex items-center justify-center z-[250]">
-                    <div className="bg-white dark:bg-[#1f1f1f] p-10 rounded-[40px] flex flex-col items-center shadow-2xl scale-110 animate-in zoom-in-95">
-                        <img src={selectedUser?.avatar} className="w-32 h-32 rounded-full object-cover mb-6 border-4 border-primary p-1 animate-pulse" />
-                        <h3 className="text-2xl font-black dark:text-white mb-8 tracking-tighter uppercase">Calling {selectedUser?.name}...</h3>
-                        <button onClick={endCall} className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"><X size={32} /></button>
-                    </div>
-                </div>
-            )}
 
-            {callState === 'in-call' && (
-                <CallContainer
-                    userName={
-                        selectedUser?.name ||
-                        incomingCall?.fromName ||
-                        incomingCall?.callerName ||
-                        'Unknown'
-                    }
-                    isVideo={callType === 'video'}
-                    localStream={localStreamRef.current}
-                    remoteStream={remoteStream}
-                    onEndCall={endCall}
-                />
-            )}
-
-            {callState === 'incoming' && (
-                <div className="fixed inset-0 bg-black/80 backdrop-blur-2xl flex items-center justify-center z-[250]">
-                    <div className="bg-white dark:bg-[#1f1f1f] p-10 rounded-[40px] flex flex-col items-center shadow-2xl scale-110 animate-in zoom-in-95">
-                        <img
-                            src={
-                                incomingCall.fromAvatar ||
-                                `https://ui-avatars.com/api/?name=${encodeURIComponent(incomingCall.fromName || 'U')}&background=22c55e&color=fff`
-                            }
-                            className="w-32 h-32 rounded-full object-cover mb-6 border-4 border-green-500 p-1"
-                            onError={(e) => {
-                                e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(incomingCall.fromName || 'U')}&background=22c55e&color=fff`;
-                            }}
-                        />
-                        <h3 className="text-2xl font-black dark:text-white mb-8 tracking-tighter uppercase">Incoming {callType} Call</h3>
-                        <div className="flex gap-10">
-                            <button onClick={acceptCall} className="w-16 h-16 bg-green-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"><Phone size={32} /></button>
-                            <button
-                                onClick={() => {
-                                    const socket = socketService.getSocket();
-                                    //callMetaRef.current.endedBy = 'receiver';
-
-                                    socket.emit('call:end', {
-                                        to: incomingCall.from,
-                                        rejected: true
-                                    });
-
-                                    /*if (!callSavedRef.current) { 
-                                        callSavedRef.current = true; 
-                                        
-                
-                                        saveCallMessage({ 
-                                            status: 'rejected', 
-                                            duration: 0, 
-                                            direction: 'outgoing', // FIX
-                                            targetUserId: incomingCall.from 
-                                        }); 
-                                    } */
-
-                                    //setCallState(null); 
-                                    //setIncomingCall(null); 
-                                    callMetaRef.current.remoteEnd = false;
-                                    callMetaRef.current.accepted = false;
-                                    setCallStatus('rejected');
-                                    //cleanupCall();
-                                    endCall();
-                                }}
-                                className="w-16 h-16 bg-red-500 text-white rounded-full flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all outline-none"
-                            >
-                                <X size={32} />
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
 
             {viewingProfileId && (
                 <ProfilePopup

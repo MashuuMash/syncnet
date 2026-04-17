@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
+import GlobalCallOverlay from '../components/call/GlobalCallOverlay';
 
 export default function MainLayout() {
   const [currentTheme, setCurrentTheme] = useState('Midnight Void');
@@ -37,6 +38,7 @@ export default function MainLayout() {
       <main className="flex-1 h-screen overflow-hidden flex flex-col">
         <Outlet />
       </main>
+      <GlobalCallOverlay />
     </div>
   );
 }
