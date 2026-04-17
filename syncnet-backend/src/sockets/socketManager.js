@@ -142,6 +142,8 @@ const handleSockets = (io) => {
         socket.on('call:offer', ({ to, offer, isVideo }) => {
             socket.to(to).emit('call:incoming', {
                 from: socket.user._id,
+                fromName: socket.user.name,
+                fromAvatar: socket.user.avatar,
                 offer,
                 isVideo
             });

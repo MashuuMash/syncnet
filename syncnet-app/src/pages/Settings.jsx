@@ -213,9 +213,12 @@ export default function Settings() {
                               <div className="flex items-center gap-6 p-4 rounded-2xl bg-gray-50 dark:bg-black/20 border border-gray-100 dark:border-white/5">
                                   <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
                                       <img 
-                                          src={avatarPreview || 'https://via.placeholder.com/150'} 
+                                          src={avatarPreview || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'U')}&background=6366f1&color=fff`} 
                                           className="w-20 h-20 rounded-full object-cover border-4 border-white dark:border-[#222] shadow-lg group-hover:opacity-60 transition-opacity bg-white" 
                                           alt="User Avatar"
+                                          onError={(e) => {
+                                            e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'U')}&background=6366f1&color=fff`;
+                                          }}
                                       />
                                       <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                                           <Camera className="text-gray-900 dark:text-white drop-shadow-md" size={24} />
@@ -308,14 +311,14 @@ export default function Settings() {
                               <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Manage your account security and password.</p>
                           </div>
 
-                          <div className="bg-white dark:bg-surface-dark border border-gray-100 dark:border-white/5 rounded-3xl p-8 shadow-sm">
+                          <div className="bg-white dark:bg-[#0f0f10]/60 dark:backdrop-blur-sm border border-gray-100 dark:border-white/10 rounded-3xl p-8 shadow-sm">
                               <h4 className="font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
                                   Ghost Mode
                               </h4>
                               <div className="flex items-center justify-between bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-4">
                                   <div>
                                       <p className="text-sm font-bold dark:text-white text-gray-900">Hide Online Status</p>
-                                      <p className="text-xs text-gray-500 mt-1">If enabled, you will appear offline to everyone, even when you are active.</p>
+                                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">If enabled, you will appear offline to everyone, even when you are active.</p>
                                   </div>
                                   
                                   {/* Toggle Switch */}
@@ -340,7 +343,7 @@ export default function Settings() {
                               </div>
                           </div>
 
-                          <div className="bg-white dark:bg-surface-dark border border-gray-100 dark:border-white/5 rounded-3xl p-8 shadow-sm">
+                          <div className="bg-white dark:bg-[#0f0f10]/60 dark:backdrop-blur-sm border border-gray-100 dark:border-white/10 rounded-3xl p-8 shadow-sm">
                               <h4 className="font-bold text-gray-900 dark:text-white mb-6 flex items-center gap-2">
                                   <Lock size={18} className="text-primary" /> Change Password
                               </h4>

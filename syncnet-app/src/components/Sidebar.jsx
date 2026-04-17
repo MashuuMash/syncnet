@@ -56,7 +56,14 @@ export default function Sidebar() {
 
       <div className={`mt-auto p-4 bg-gray-50 dark:bg-white/5 rounded-xl flex items-center gap-3 ${isCollapsed ? 'justify-center p-2' : ''}`}>
         <div className="relative shrink-0">
-          <img src={user.avatar || 'https://via.placeholder.com/150'} className="w-10 h-10 rounded-full object-cover" alt="avatar" />
+          <img
+            src={user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'U')}&background=6366f1&color=fff`}
+            className="w-10 h-10 rounded-full object-cover"
+            alt="avatar"
+            onError={(e) => {
+              e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user.name || 'U')}&background=6366f1&color=fff`;
+            }}
+          />
           <Circle size={12} className="absolute bottom-0 right-0 fill-green-500 text-green-500 border-2 border-white dark:border-black rounded-full" />
         </div>
         {!isCollapsed && (

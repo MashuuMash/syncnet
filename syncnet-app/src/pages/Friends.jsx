@@ -3,6 +3,7 @@ import { Search, MoreVertical, MessageSquare, UserPlus, Check, X, Users as Users
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
+import ProfilePopup from '../components/ProfilePopup';
 
 export default function Friends() {
   const [activeTab, setActiveTab] = useState('FRIENDS');
@@ -11,6 +12,7 @@ export default function Friends() {
   const [search, setSearch] = useState('');
   const [showUnfriendModal, setShowUnfriendModal] = useState(false);
   const [unfriendConfirm, setUnfriendConfirm] = useState(null);
+  const [viewingProfileId, setViewingProfileId] = useState(null);
   const navigate = useNavigate();
 
   const fetchUsers = async () => {
@@ -153,7 +155,12 @@ export default function Friends() {
               <div key={u._id} className="p-5 bg-white dark:bg-white/5 rounded-3xl border dark:border-white/5 flex justify-between items-center group hover:shadow-xl transition-all duration-300">
                 <div className="flex items-center gap-4">
                   <div className="relative">
-                    <img src={u.avatar} className="w-16 h-16 rounded-full object-cover border-2 border-primary/20" />
+                    <img
+                      src={u.avatar}
+                      className="w-16 h-16 rounded-full object-cover border-2 border-primary/20 cursor-pointer hover:opacity-80 transition"
+                      onClick={() => setViewingProfileId(u._id)}
+                      title="View profile"
+                    />
                     {u.isOnline && <span className="absolute bottom-0 right-0 w-4 h-4 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
                   </div>
                   <div>
@@ -244,6 +251,15 @@ export default function Friends() {
                 </div>
             </div>
         </div>
+      )}
+
+      {viewingProfileId && (
+        <ProfilePopup
+          userId={viewingProfileId}
+          onClose={() => setViewingProfileId(null)}
+          currentFriends={(currentUser?.friends || []).map((id) => ({ _id: id }))}
+          onChat={(user) => handleChat(user)}
+        />
       )}
     </div>
   );

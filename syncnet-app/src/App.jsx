@@ -12,6 +12,7 @@ import Groups from './pages/Groups'
 import Settings from './pages/Settings'
 import CallContainer from './pages/call/CallContainer'
 import NotFound from './pages/NotFound'
+import GlobalCallManager from './components/call/GlobalCallManager'
 
 // Services
 import { socketService } from './lib/socket'
@@ -139,7 +140,10 @@ function App() {
         path="/" 
         element={
           <ProtectedRoute>
-            <MainLayout />
+            <>
+              <MainLayout />
+              <GlobalCallManager />
+            </>
           </ProtectedRoute>
         }
       >

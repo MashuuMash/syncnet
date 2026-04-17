@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
-import { X, MessageCircle, UserPlus, Circle, Loader2, Calendar } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { X, MessageCircle, UserPlus, Loader2 } from 'lucide-react';
 import api from '../lib/axios';
+import { socketService } from '../lib/socket';
 
 export default function ProfilePopup({ userId, onClose, currentFriends = [], onAddFriend, onChat }) {
     const [userData, setUserData] = useState(null);
@@ -9,6 +10,7 @@ export default function ProfilePopup({ userId, onClose, currentFriends = [], onA
 
     useEffect(() => {
         let isMounted = true;
+        setLoading(true);
         api.get(`/users/${userId}`)
             .then(res => {
                 if (isMounted) {
@@ -24,11 +26,33 @@ export default function ProfilePopup({ userId, onClose, currentFriends = [], onA
         return () => { isMounted = false; };
     }, [userId]);
 
-    const isFriend = currentFriends.some(f => f._id === userId);
+    const isFriend = useMemo(() => {
+        const targetId = userId?.toString();
+        return currentFriends.some(f => {
+            const id = (typeof f === 'string' || typeof f === 'number') ? f : f?._id;
+            return id?.toString() === targetId;
+        });
+    }, [currentFriends, userId]);
     
     // Check if the viewed user is ME
     const myId = JSON.parse(localStorage.getItem('user'))?._id;
     const isMe = myId === userId;
+
+    // Realtime presence for popup (respects ghost mode via backend events)
+    useEffect(() => {
+        const socket = socketService.getSocket();
+        if (!socket || !userId) return;
+
+        const handlePresence = ({ userId: changedId, isOnline }) => {
+            if (changedId?.toString() !== userId?.toString()) return;
+            setUserData(prev => prev ? { ...prev, isOnline } : prev);
+        };
+
+        socket.on('user_status_change', handlePresence);
+        return () => socket.off('user_status_change', handlePresence);
+    }, [userId]);
+
+    const isActuallyOnline = !!(userData?.isOnline && !userData?.hideOnlineStatus);
 
     const handleAddFriend = async () => {
         if (requestSent) return;
@@ -64,11 +88,21 @@ export default function ProfilePopup({ userId, onClose, currentFriends = [], onA
                             {loading ? (
                                 <div className="w-full h-full flex items-center justify-center"><Loader2 className="animate-spin text-gray-400" /></div>
                             ) : (
-                                <img src={userData?.avatar || 'https://via.placeholder.com/150'} alt="avatar" className="w-full h-full object-cover" />
+                                <img
+                                    src={userData?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(userData?.name || 'U')}&background=6366f1&color=fff`}
+                                    alt="avatar"
+                                    className="w-full h-full object-cover"
+                                    onError={(e) => {
+                                        e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(userData?.name || 'U')}&background=6366f1&color=fff`;
+                                    }}
+                                />
                             )}
                         </div>
                         {/* Status badge */}
-                        <div className="absolute bottom-1 right-1 w-6 h-6 border-4 border-white dark:border-surface-dark rounded-full bg-green-500"></div>
+                        <div
+                            className={`absolute bottom-1 right-1 w-6 h-6 border-4 border-white dark:border-surface-dark rounded-full ${isActuallyOnline ? 'bg-green-500' : 'bg-gray-400'}`}
+                            title={isActuallyOnline ? 'Online' : 'Offline'}
+                        />
                     </div>
                 </div>
 
@@ -88,6 +122,14 @@ export default function ProfilePopup({ userId, onClose, currentFriends = [], onA
                                     </h3>
                                     <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
                                         {userData?.email || 'N/A'}
+                                    </p>
+                                    <p className="text-xs font-bold mt-1">
+                                        <span className={isActuallyOnline ? 'text-green-500' : 'text-gray-400'}>
+                                            {isActuallyOnline ? 'ONLINE' : 'OFFLINE'}
+                                        </span>
+                                        {userData?.hideOnlineStatus && (
+                                            <span className="text-gray-400"> • GHOST MODE</span>
+                                        )}
                                     </p>
                                 </div>
                             </div>
