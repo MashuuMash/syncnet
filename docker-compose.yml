@@ -15,7 +15,7 @@ services:
     restart: always
 
   seed:
-    build: ./syncnet-backend
+    build: ./server 
     depends_on:
       - mongodb
     environment:
@@ -24,7 +24,7 @@ services:
     restart: "no" 
 
   backend:
-    build: ./syncnet-backend
+    build: ./server
     restart: always
     depends_on:
       - mongodb
@@ -39,7 +39,7 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: syncnet-app/Dockerfile
+      dockerfile: client/Dockerfile
     container_name: syncnet-frontend
     restart: always
     ports:
