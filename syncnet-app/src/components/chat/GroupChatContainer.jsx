@@ -48,7 +48,14 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
         );
 
         setMessages(cleanMessages);
-        setGroupMembers((membersRes.data || []).filter(m => m && m._id));
+        const filteredMembers = (membersRes.data || []).filter(
+  m => m && m._id
+);
+
+console.log("MEMBERS RAW FROM API:", membersRes.data);
+console.log("MEMBERS AFTER FILTER:", filteredMembers);
+
+setGroupMembers(filteredMembers);
         processedMessagesRef.current.clear();
       } catch (err) {
         console.error('Failed to load group data:', err);

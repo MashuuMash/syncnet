@@ -118,7 +118,7 @@ export default function GroupMembersModal({ isOpen, onClose, group, members, cur
                 <div key={memberId} className="flex items-center justify-between p-3 rounded-xl hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">
                   <div className="flex items-center gap-3">
                     <img
-                      src={member.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name)}&background=6366f1&color=fff`}
+                      src={member?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name)}&background=6366f1&color=fff`}
                       className="w-10 h-10 rounded-full object-cover"
                       alt={member.name}
                     />

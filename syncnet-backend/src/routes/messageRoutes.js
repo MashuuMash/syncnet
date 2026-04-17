@@ -7,7 +7,8 @@ const {
   getArchivedConversations,
   deleteForMe,
   deleteForEveryone,
-  toggleReaction
+  toggleReaction,
+  getDashboardActivity
 } = require('../controllers/messageController');
 
 const { protect } = require('../middleware/authMiddleware');
@@ -18,6 +19,7 @@ router.route('/').post(protect, sendMessage);
 router.get('/archived-conversations', protect, getArchivedConversations);
 router.route('/conversations').get(protect, getConversations);
 router.route('/group/:groupId').get(protect, getGroupMessages);
+router.get('/dashboard/activity',  protect, getDashboardActivity);
 router.route('/:userId').get(protect, getMessages);
 
 router.delete('/:messageId/me', protect, deleteForMe);

@@ -5,7 +5,7 @@ import EmojiPicker from 'emoji-picker-react';
 export default function GroupMessageBubble({
   message,
   isOwn,
-  sender,
+  sender = {}, 
   showAvatar,
   onDelete,
   onReact,
@@ -16,10 +16,10 @@ export default function GroupMessageBubble({
 
   // SAFE SENDER - Cách an toàn nhất
   const safeSender = {
-  name: sender?.name || 'Unknown User',
+  name: sender?.name ?? 'Unknown User',
   avatar:
-    sender?.avatar ||
-    `https://ui-avatars.com/api/?name=${encodeURIComponent(sender?.name || 'User')}`
+    sender?.avatar ??
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(sender?.name ?? 'User')}`
 };
 
   const isDeleted = message?.isDeleted || false;
