@@ -46,6 +46,7 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
 
     return defaultSender;
   };
+};
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -62,7 +63,16 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
               typeof id === 'object' ? id?._id?.toString() : id?.toString();
 
             const senderId = getId(msg?.senderId);
-            const sender = getSender(senderId) || {_id: null, name: 'Unknown User', 'avatar': 'https://ui-avatars.com/api/?name=Unknown'};
+            const sender = getSender(senderId) || {
+  _id: 'unknown',
+  name: 'Unknown User',
+  avatar: 'https://ui-avatars.com/api/?name=Unknown'
+};
+console.log("MESSAGE DEBUG:", {
+  message: msg,
+  senderId_raw: msg?.senderId,
+  senderId_type: typeof msg?.senderId
+});
             const prevSenderId = getId(msgs[idx - 1]?.senderId);
             const isOwn = senderId === currentUserId?.toString();
 
@@ -73,7 +83,12 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
                 key={msg._id}
                 message={msg}
                 isOwn={msg.senderId === currentUserId?.toString() || (typeof msg.senderId === 'object' && msg.senderId._id === currentUserId)}
-                sender={sender}
+                sender={
+    sender || {
+      name: 'Unknown User',
+      avatar: 'https://ui-avatars.com/api/?name=Unknown'
+    }
+  }
                 showAvatar={showAvatar}
                 onDelete={onDeleteMessage}
                 onReact={onReactMessage}

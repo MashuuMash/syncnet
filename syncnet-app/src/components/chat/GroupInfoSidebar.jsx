@@ -83,7 +83,7 @@ export default function GroupInfoSidebar({
         {/* Group Avatar & Name */}
         <div className="flex flex-col items-center pt-6 pb-4 px-6">
           <img
-            src={group.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(group.name)}&background=6366f1&color=fff`}
+            src={group?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(group.name)}&background=6366f1&color=fff`}
             className="w-24 h-24 rounded-full object-cover border-4 border-primary/30 mb-4"
             alt={group.name}
           />
@@ -153,7 +153,7 @@ export default function GroupInfoSidebar({
                 <div className="flex items-center gap-3">
                     <img
                         src={
-                            member.avatar 
+                            member?.avatar 
                                 ? member.avatar 
                                 : `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}&background=6366f1&color=fff`
                         }

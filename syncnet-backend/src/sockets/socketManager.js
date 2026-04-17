@@ -98,6 +98,31 @@ const handleSockets = (io) => {
         socket.on('send_message', (msg) => {
         const senderId = socket.user._id.toString();
 
+
+        // For Dashboard
+        try {
+        const payload = {
+            type: msg.messageType === 'call' ? 'call' : 'message',
+            user: {
+                _id: socket.user._id.toString(), // 🔥 FIX 1
+                name: socket.user.name || 'Unknown' // 🔥 FIX 2
+            },
+            message: {
+                ...msg,
+                senderId: {
+                    _id: socket.user._id.toString(),
+                    name: socket.user.name
+                }
+            } // 🔥 FIX 3 (simulate populate)
+        };
+
+        io.emit('dashboard_update', payload);
+    } catch (err) {
+        console.error('dashboard emit error:', err);
+    }
+        //
+
+
         if (msg.groupId) {
             // group chat
             socket.to(msg.groupId.toString()).emit('receive_message', msg);
@@ -107,8 +132,8 @@ const handleSockets = (io) => {
 
             socket.to(receiverId).emit('receive_message', msg);
         }
-            console.log("SOCKET SEND:", msg._id);
-            });
+        console.log("SOCKET SEND:", msg._id);
+    });
 
 
         // ===== CALL SIGNALING =====
