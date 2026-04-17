@@ -52,7 +52,7 @@ const sendFriendRequest = async (req, res) => {
         });
 
         if (req.io) {
-            req.io.to(id).emit('friend_request_received', { from: req.user._id });
+            req.io.to(id).emit('friend_request_received', { from: req.user._id.toString() });
         }
 
         res.json({ message: "Friend request sent" });
@@ -76,7 +76,7 @@ const acceptFriendRequest = async (req, res) => {
         });
 
         if (req.io) {
-            req.io.to(id).emit('friend_request_accepted', { from: req.user._id });
+            req.io.to(id).emit('friend_request_accepted', { from: req.user._id.toString() });
         }
 
         res.json({ message: "Friend request accepted" });

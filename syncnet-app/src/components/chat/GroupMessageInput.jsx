@@ -1,178 +1,165 @@
-import { useState, useRef } from 'react';
-import { Paperclip, Mic, Send } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Paperclip, Mic, Send, Smile, X } from 'lucide-react';
+import EmojiPicker from 'emoji-picker-react';
+import api from '../../lib/axios';
 
 export default function GroupMessageInput({ onSendMessage, onTyping, disabled }) {
-  const [message, setMessage] = useState('');
-  const [files, setFiles] = useState([]);
-  const [previews, setPreviews] = useState([]);
-  const [isRecording, setIsRecording] = useState(false);
-  const fileInputRef = useRef(null);
-  const mediaRecorderRef = useRef(null);
+    const [inputText, setInputText] = useState('');
+    const [uploadFiles, setUploadFiles] = useState([]);
+    const [previewImages, setPreviewImages] = useState([]);
+    const [isRecording, setIsRecording] = useState(false);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const mediaRecorderRef = useRef(null);
 
-  const handleFileSelect = (e) => {
-    const selectedFiles = Array.from(e.target.files);
-    setFiles(prev => [...prev, ...selectedFiles]);
-    
-    const newPreviews = selectedFiles.map(file => ({
-      file,
-      url: URL.createObjectURL(file)
-    }));
-    setPreviews(prev => [...prev, ...newPreviews]);
-  };
-
-  const removeFile = (index) => {
-    URL.revokeObjectURL(previews[index].url);
-    setFiles(prev => prev.filter((_, i) => i !== index));
-    setPreviews(prev => prev.filter((_, i) => i !== index));
-  };
-
-  const clearFiles = () => {
-    previews.forEach(p => URL.revokeObjectURL(p.url));
-    setFiles([]);
-    setPreviews([]);
-  };
-
-  const handleSend = () => {
-    if (!message.trim() && files.length === 0) return;
-    onSendMessage(message, files);
-    setMessage('');
-    clearFiles();
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
-
-  const handleInputChange = (e) => {
-    setMessage(e.target.value);
-    onTyping?.();
-  };
-
-  const handleMicClick = async () => {
-    if (!isRecording) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mediaRecorder = new MediaRecorder(stream);
-        mediaRecorderRef.current = mediaRecorder;
-        const chunks = [];
-
-        mediaRecorder.ondataavailable = (e) => {
-          if (e.data.size > 0) chunks.push(e.data);
+    useEffect(() => {
+        return () => {
+            previewImages.forEach(p => URL.revokeObjectURL(p.url));
         };
+    }, [previewImages]);
 
-        mediaRecorder.onstop = () => {
-          stream.getTracks().forEach(track => track.stop());
-          const blob = new Blob(chunks, { type: 'audio/webm' });
-          const audioFile = new File([blob], `voice-${Date.now()}.webm`, { type: 'audio/webm' });
-          setFiles(prev => [...prev, audioFile]);
-        };
+    const handleFileChange = (e) => {
+        const files = Array.from(e.target.files);
+        const previews = files.map(file => ({
+            file,
+            url: URL.createObjectURL(file)
+        }));
+        setUploadFiles(prev => [...prev, ...files]);
+        setPreviewImages(prev => [...prev, ...previews]);
+    };
 
-        mediaRecorder.start();
-        setIsRecording(true);
+    const handleInputChange = (e) => {
+        setInputText(e.target.value);
+        if (onTyping) onTyping();
+    };
 
-        setTimeout(() => {
-          if (mediaRecorder.state === 'recording') {
-            mediaRecorder.stop();
-            setIsRecording(false);
-          }
-        }, 60000);
-      } catch (err) {
-        console.error('Microphone error:', err);
-      }
-    } else {
-      mediaRecorderRef.current?.stop();
-      setIsRecording(false);
-    }
-  };
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if ((!inputText.trim() && uploadFiles.length === 0) || disabled) return;
 
-  return (
-    <div className="p-4 border-t dark:border-white/10 bg-white/50 dark:bg-black/20">
-      
-      {/* Preview */}
-      {previews.length > 0 && (
-        <div className="flex gap-2 flex-wrap mb-3">
-          {previews.map((preview, idx) => (
-            <div key={idx} className="relative group">
-              {preview.file.type.startsWith('image') ? (
-                <img src={preview.url} className="h-16 w-16 rounded-lg object-cover" />
-              ) : preview.file.type.startsWith('video') ? (
-                <video src={preview.url} className="h-16 w-16 rounded-lg object-cover" />
-              ) : (
-                <div className="h-16 w-16 bg-gray-100 dark:bg-white/10 rounded-lg flex items-center justify-center">
-                  <Paperclip size={24} className="text-gray-400" />
-                </div>
-              )}
-
-              {/* ❗ restore button style */}
-              <button
-                onClick={() => removeFile(idx)}
-                className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs hover:scale-110 transition"
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Input */}
-      <div className="flex items-center gap-2">
+        await onSendMessage(inputText, uploadFiles);
         
-        {/* Attach */}
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 transition-colors"
-        >
-          <Paperclip size={20} />
-        </button>
+        // Reset state
+        setInputText('');
+        setUploadFiles([]);
+        previewImages.forEach(p => URL.revokeObjectURL(p.url));
+        setPreviewImages([]);
+        setShowEmojiPicker(false);
+    };
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="image/*,video/*,audio/*"
-          hidden
-          onChange={handleFileSelect}
-        />
+    const handleMic = async () => {
+        try {
+            if (!isRecording) {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const mediaRecorder = new MediaRecorder(stream);
+                mediaRecorderRef.current = mediaRecorder;
+                const chunks = [];
 
-        {/* Mic */}
-        <button
-          type="button"
-          onClick={handleMicClick}
-          className={`p-2 rounded-full transition-colors ${
-            isRecording 
-              ? 'bg-red-500 text-white animate-pulse' 
-              : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500'
-          }`}
-        >
-          <Mic size={20} />
-        </button>
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) chunks.push(e.data);
+                };
 
-        {/* Textarea */}
-        <textarea
-          value={message}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyPress}
-          placeholder="Type a message..."
-          disabled={disabled}
-          rows={1}
-          className="flex-1 bg-gray-100 dark:bg-white/5 border-none rounded-2xl px-4 py-2.5 dark:text-white outline-none text-sm resize-none max-h-32 min-h-[42px] focus:ring-1 focus:ring-primary"
-        />
+                mediaRecorder.onstop = async () => {
+                    stream.getTracks().forEach(track => track.stop());
+                    const blob = new Blob(chunks, { type: 'audio/webm' });
+                    const file = new File([blob], `voice-${Date.now()}.webm`, { type: 'audio/webm' });
+                    await onSendMessage('', [file]);
+                };
 
-        {/* Send */}
-        <button
-          onClick={handleSend}
-          disabled={!message.trim() && files.length === 0}
-          className="p-2.5 bg-primary text-white rounded-full hover:scale-105 transition disabled:opacity-50 shadow-lg shadow-primary/20"
-        >
-          <Send size={18} />
-        </button>
+                mediaRecorder.start();
+                setIsRecording(true);
+            } else {
+                mediaRecorderRef.current.stop();
+                setIsRecording(false);
+            }
+        } catch (err) {
+            console.error("Mic error:", err);
+        }
+    };
 
-      </div>
-    </div>
-  );
+    return (
+        <form onSubmit={handleSubmit} className="p-4 border-t dark:border-white/10 bg-white/50 dark:bg-black/20 flex flex-col relative z-20 shrink-0">
+            {previewImages.length > 0 && (
+                <div className="flex gap-2 flex-wrap mb-3">
+                    {previewImages.map((p, idx) => (
+                        <div key={idx} className="relative group">
+                            {p.file.type.startsWith('video') ? (
+                                <video src={p.url} className="h-20 rounded-lg shadow-sm" />
+                            ) : (
+                                <img src={p.url} className="h-20 rounded-lg object-cover shadow-sm" />
+                            )}
+                            <button 
+                                type="button" 
+                                onClick={(e) => { 
+                                    e.stopPropagation(); 
+                                    URL.revokeObjectURL(p.url); 
+                                    setPreviewImages(prev => prev.filter((_, i) => i !== idx)); 
+                                    setUploadFiles(prev => prev.filter((_, i) => i !== idx)); 
+                                }} 
+                                className="absolute -top-1 -right-1 bg-red-500 text-white w-5 h-5 rounded-full flex items-center justify-center text-[10px] shadow-lg hover:scale-110 transition"
+                            >
+                                <X size={10} />
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
+            
+            <div className="flex items-center gap-2">
+                <div className="relative">
+                    <button 
+                        type="button" 
+                        onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                        className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-500 transition-colors"
+                    >
+                        <Smile size={20} />
+                    </button>
+                    {showEmojiPicker && (
+                        <div className="absolute bottom-full left-0 z-50 mb-2">
+                            <EmojiPicker 
+                                onEmojiClick={(emojiData) => setInputText(prev => prev + emojiData.emoji)}
+                                width={300}
+                                height={400}
+                            />
+                        </div>
+                    )}
+                </div>
+
+                <label className={`p-2 rounded-full transition-colors cursor-pointer hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500`}>
+                    <Paperclip size={20} />
+                    <input type="file" multiple hidden onChange={handleFileChange} disabled={disabled} />
+                </label>
+
+                <button 
+                    type="button" 
+                    onClick={handleMic} 
+                    disabled={disabled}
+                    className={`p-2 rounded-full transition-colors ${isRecording ? 'bg-red-500 text-white' : 'hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500'}`}
+                >
+                    <Mic size={20} />
+                </button>
+
+                <input
+                    value={inputText}
+                    onChange={handleInputChange}
+                    onKeyDown={(e) => { 
+                        if (e.key === "Enter" && !e.shiftKey) { 
+                            e.preventDefault(); 
+                            handleSubmit(e); 
+                        } 
+                    }}
+                    disabled={disabled}
+                    placeholder="Type a message..."
+                    className="flex-1 bg-gray-100 dark:bg-white/5 border-none rounded-2xl px-4 py-3 dark:text-white outline-none text-sm transition-all focus:ring-1 focus:ring-primary"
+                />
+
+                <button 
+                    type="submit" 
+                    disabled={disabled || (!inputText.trim() && uploadFiles.length === 0)} 
+                    className="p-3 bg-primary text-white rounded-full hover:scale-105 transition disabled:opacity-50 shadow-lg shadow-primary/20"
+                >
+                    <Send size={18} />
+                </button>
+            </div>
+        </form>
+    );
 }

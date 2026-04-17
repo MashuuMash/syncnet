@@ -32,7 +32,8 @@ export default function Friends() {
     const socket = socketService.getSocket();
     if (socket) {
       const handlePresence = ({ userId, isOnline }) => {
-        setUsers(prev => prev.map(u => u._id === userId ? { ...u, isOnline } : u));
+        const idStr = userId?.toString();
+        setUsers(prev => prev.map(u => u._id === idStr ? { ...u, isOnline } : u));
       };
 
       const refreshList = () => { fetchUsers(); };

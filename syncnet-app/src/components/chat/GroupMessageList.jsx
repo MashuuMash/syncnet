@@ -23,37 +23,28 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
   const today = new Date().toLocaleDateString();
 
   const getSender = (senderId) => {
-  if (!senderId) {
-    return {
-      _id: null,
-      name: 'Unknown User',
-      avatar: `https://ui-avatars.com/api/?name=Unknown`
+    // Luôn đảm bảo có object trả về, không bao giờ để undefined
+    const defaultSender = { 
+        _id: senderId?.toString() || 'unknown', 
+        name: 'Unknown User', 
+        avatar: `https://ui-avatars.com/api/?name=Unknown` 
     };
-  }
 
-  const id =
-    typeof senderId === 'object'
-      ? senderId?._id?.toString()
-      : senderId?.toString();
+    if (!senderId) return defaultSender;
 
-  const member = (groupMembers || []).find(
-    (m) => m && m._id && m._id.toString() === id
-  );
+    const idStr = typeof senderId === 'object' ? senderId?._id?.toString() : senderId?.toString();
+    
+    const member = (groupMembers || []).find(m => m && m._id && m._id.toString() === idStr);
 
-  if (member) {
-    return {
-      _id: member._id,
-      name: member.name || 'Unknown User',
-      avatar:
-        member.avatar ||
-        `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}`
-    };
-  }
+    if (member) {
+      return {
+        _id: member._id,
+        name: member.name || 'Unknown User',
+        avatar: member.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}&background=random`
+      };
+    }
 
-  return {
-    _id: id,
-    name: 'Unknown User',
-    avatar: `https://ui-avatars.com/api/?name=Unknown`
+    return defaultSender;
   };
 };
 

@@ -36,7 +36,7 @@ const handleSockets = (io) => {
 
         // Broadcast presence
         if (!socket.user.hideOnlineStatus) {
-            io.emit('user_status_change', { userId, isOnline: true });
+            io.emit('user_status_change', { userId: userId.toString(), isOnline: true });
         }
         // Trong io.on('connection')
         socket.on('toggle_reaction', ({ messageId, emoji }) => {
@@ -92,7 +92,7 @@ const handleSockets = (io) => {
             await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: Date.now() });
             
             if (!socket.user.hideOnlineStatus) {
-                io.emit('user_status_change', { userId, isOnline: false });
+                io.emit('user_status_change', { userId: userId.toString(), isOnline: false });
             }
         });
         socket.on('send_message', (msg) => {

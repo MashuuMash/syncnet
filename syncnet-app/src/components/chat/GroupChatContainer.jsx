@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Info } from 'lucide-react';
+import { Info, ArrowLeft } from 'lucide-react';
 import GroupMessageList from './GroupMessageList';
 import GroupMessageInput from './GroupMessageInput';
 import GroupInfoSidebar from './GroupInfoSidebar';
@@ -333,6 +333,14 @@ const handleSendMessage = async (content, files = []) => {
         {/* Header */}
         <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-3">
+            {onBack && (
+              <button 
+                onClick={onBack}
+                className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors mr-1"
+              >
+                <ArrowLeft size={20} className="text-gray-600 dark:text-gray-400" />
+              </button>
+            )}
             <div className="relative">
               <img
                   src={
@@ -343,15 +351,11 @@ const handleSendMessage = async (content, files = []) => {
                   className="w-10 h-10 rounded-full object-cover"
                   alt={group?.name || 'Group'}
               />
-
-              <h3 className="font-bold dark:text-white">
-                {group?.name || 'Group'}
-              </h3>
             </div>
             <div>
               <h3 className="font-bold dark:text-white">{group?.name || 'Group'}</h3>
               <p className="text-[10px] text-gray-500">
-                {groupMembers.length} {groupMembers.length === 1 ? 'member' : 'members'}
+                {(groupMembers || []).length} { (groupMembers || []).length === 1 ? 'member' : 'members'}
               </p>
             </div>
           </div>
