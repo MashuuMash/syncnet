@@ -130,50 +130,60 @@ export default function GroupInfoSidebar({
             All Members ({members?.length || 0})
           </p>
           <div className="space-y-1">
-            {members?.map(member => {
-              const memberId = member._id?.toString();
-              const isMemberAdmin = group.admin?._id?.toString() === memberId || group.admin?.toString() === memberId;
-              const isCurrentUser = memberId === currentUserId;
-              
-              // Show remove button if:
-              // 1. Current user is admin
-              // 2. The member is NOT the current user
-              // 3. The member is NOT the group admin (optional - can't remove other admins)
-              const showRemoveButton = isAdmin && !isCurrentUser && !isMemberAdmin;
-              
-              return (
-                <div key={memberId} className="flex items-center justify-between p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 transition-colors group">
-                  <div className="flex items-center gap-3">
+            {console.log("MEMBERS RAW:", members)}
+            {console.log("MEMBERS DETAIL:", (members || []).map((m, i) => ({
+              index: i,
+              isNull: !m,
+              id: m?._id,
+              name: m?.name,
+              avatar: m?.avatar
+            })))}
+            {(members || [])
+    .filter(member => member && member._id)
+    .map(member => {
+        const memberId = member._id.toString();
+        const isMemberAdmin = 
+            group?.admin?._id?.toString() === memberId || 
+            group?.admin?.toString() === memberId;
+        const isCurrentUser = memberId === currentUserId;
+        const showRemoveButton = isAdmin && !isCurrentUser && !isMemberAdmin;
+
+        return (
+            <div key={memberId} className="flex items-center justify-between p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 transition-colors group">
+                <div className="flex items-center gap-3">
                     <img
-                      src={member.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name)}`}
-                      className="w-8 h-8 rounded-full object-cover"
-                      alt={member.name}
+                        src={
+                            member.avatar 
+                                ? member.avatar 
+                                : `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}&background=6366f1&color=fff`
+                        }
+                        className="w-8 h-8 rounded-full object-cover"
+                        alt={member.name || 'User'}
+                        onError={(e) => {
+                            e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}`;
+                        }}
                     />
                     <div>
-                      <div className="flex items-center gap-1">
-                        <span className="text-sm font-medium dark:text-white">{member.name}</span>
-                        {isMemberAdmin && (
-                          <Crown size={12} className="text-primary" />
-                        )}
-                        {isCurrentUser && (
-                          <span className="text-[9px] text-gray-400 ml-1">(You)</span>
-                        )}
-                      </div>
+                        <div className="flex items-center gap-1">
+                            <span className="text-sm font-medium dark:text-white">
+                                {member.name || 'Unknown User'}
+                            </span>
+                            {isMemberAdmin && <Crown size={14} className="text-yellow-500" />}
+                        </div>
                     </div>
-                  </div>
-                  
-                  {showRemoveButton && (
-                    <button
-                      onClick={() => handleRemoveClick(member)}
-                      className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-red-100 dark:hover:bg-red-500/10 rounded-lg text-red-500 transition-all"
-                      title={`Remove ${member.name} from group`}
-                    >
-                      <UserMinus size={14} />
-                    </button>
-                  )}
                 </div>
-              );
-            })}
+
+                {showRemoveButton && (
+                    <button
+                        onClick={() => handleRemoveClick(member)}
+                        className="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-600"
+                    >
+                        <UserMinus size={18} />
+                    </button>
+                )}
+            </div>
+        );
+    })}
           </div>
         </div>
         

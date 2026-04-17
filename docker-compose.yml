@@ -1,30 +1,52 @@
-version: "3.9"
-
 services:
-  backend:
-    build: ./syncnet-backend
-    environment:
-      - MONGO_URI=mongodb://host.docker.internal:27017/syncnet
-      - JWT_SECRET=super_secret_jwt_key_here_please_change_later
-      - REDIS_URL=redis://redis:6379
+
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27018:27017"
+    container_name: syncnet-mongo
+    restart: always
     volumes:
-      - ./syncnet-backend:/app
-      - /app/node_modules
-      - ./syncnet-backend/public/uploads:/app/public/uploads 
-    command: npm run dev
-    depends_on:
-      - redis
+      - mongo_data:/data/db
 
   redis:
     image: redis:7
-    ports:
-      - "6379:6379"
+    container_name: syncnet-redis
+    restart: always
 
-  nginx:
-    image: nginx:latest
-    ports:
-      - "3000:80"
+  seed:
+    build: ./syncnet-backend
+    depends_on:
+      - mongodb
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/syncnet
+    command: sh -c "sleep 5 && node seed.js"
+    restart: "no" 
+
+  backend:
+    build: ./syncnet-backend
+    restart: always
+    depends_on:
+      - mongodb
+      - redis
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/syncnet
+      - JWT_SECRET=super_secret_jwt_key_here_please_change_later
+      - REDIS_URL=redis://redis:6379
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf
+      - uploads_data:/app/public/uploads
+
+  frontend:
+    build:
+      context: .
+      dockerfile: syncnet-app/Dockerfile
+    container_name: syncnet-frontend
+    restart: always
+    ports:
+      - "80:80"
     depends_on:
       - backend
+
+volumes:
+  mongo_data:
+  uploads_data:

@@ -10,18 +10,11 @@ const { createClient } = require('redis');
 
 const connectDB = require('./src/config/db');
 
-connectDB();
-
 const app = express();
 const server = http.createServer(app);
 
-// ===== CORS CHUNG (SỬA Ở ĐÂY) =====
-const allowedOrigins = [
-  'http://localhost:5173', 'http://127.0.0.1:5173',
-  'http://localhost:5174', 'http://127.0.0.1:5174',
-  'http://localhost:5175', 'http://127.0.0.1:5175',
-  'http://localhost:3000'
-];
+// ===== CORS =====
+const allowedOrigins = "*";
 
 app.use(cors({
   origin: allowedOrigins,
@@ -33,17 +26,17 @@ app.use(cors({
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
-// ===== SOCKET.IO với CORS đồng bộ =====
+// ===== SOCKET.IO =====
 const io = new Server(server, {
   cors: {
     origin: allowedOrigins,
     methods: ["GET", "POST"],
     credentials: true
   },
-  transports: ['websocket', 'polling']   // thêm polling để fallback
+  transports: ['websocket', 'polling']
 });
 
-// ===== REDIS SETUP =====
+// ===== REDIS =====
 const pubClient = createClient({
   url: process.env.REDIS_URL || "redis://localhost:6379"
 });
@@ -69,7 +62,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// ===== STATIC FILES =====
+// ===== STATIC =====
 app.use('/uploads', express.static(path.resolve(__dirname, 'public/uploads')));
 
 // ===== ROUTES =====
@@ -83,8 +76,9 @@ app.get('/', (req, res) => {
   res.send('SyncNet API is running...');
 });
 
-// ===== START SERVER =====
+// ===== START =====
 async function startServer() {
+  await connectDB();
   await initRedis();
 
   require('./src/sockets/socketManager')(io);

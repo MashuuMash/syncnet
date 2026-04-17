@@ -44,7 +44,19 @@ const handleSockets = (io) => {
         });
         // Join personal room for 1-1 targeted messages
         socket.join(userId.toString());
+        // This block will help for group chatting
+        socket.on('join_room', (roomId) => {
+            const room = roomId.toString();
+            socket.join(room);
+            console.log(`User ${userId} joined room ${room}`);
+        });
 
+        socket.on('leave_room', (roomId) => {
+            const room = roomId.toString();
+            socket.leave(room);
+            console.log(`User ${userId} left room ${room}`);
+        });
+        // If still error we will modify here
         // Join group rooms
         const groups = await require('../models/Group.schema').find({ members: { $in: [userId] } });
         groups.forEach(group => {

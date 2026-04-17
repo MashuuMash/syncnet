@@ -14,8 +14,15 @@ const groupSchema = new mongoose.Schema(
         members: [{
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',
-        }]
+        }],
+        avatar: {
+            type: String,
+            default: function () {
+                return `https://ui-avatars.com/api/?name=${encodeURIComponent(this.name || 'Group')}`;
+            }
+        },
     },
+    
     {
         timestamps: true,
     }

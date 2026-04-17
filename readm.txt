@@ -1,0 +1,104 @@
+syncnet/
+│
+├── syncnet-app/
+│   ├── public/
+│   │   ├── icons.svg
+│   │   └── favicon.svg
+│   │
+│   ├── src/
+│   │   ├── assets/
+│   │   │   ├── hero.png
+│   │   │   ├── react.svg
+│   │   │   └── vite.svg
+│   │   │
+│   │   ├── components/
+│   │   │   ├── chat/
+│   │   │   │   ├── AddMembersModal.jsx
+│   │   │   │   ├── GroupChatContainer.jsx
+│   │   │   │   ├── GroupInfoSidebar.jsx
+│   │   │   │   ├── GroupMessageBubble.jsx
+│   │   │   │   ├── GroupMessageInput.jsx
+│   │   │   │   └── GroupMessageList.jsx
+│   │   │   ├── groups/
+│   │   │   │   ├── GroupMembersModal.jsx
+│   │   │   │   └── GroupSettingsModal.jsx
+│   │   │   ├── shared/
+│   │   │   │   ├── Modal.jsx
+│   │   │   │   └── ToastContainer.jsx
+│   │   │   ├── ProfilePopup.jsx
+│   │   │   └── Sidebar.jsx
+│   │   │
+│   │   ├── hooks/
+│   │   │   └── useToast.js
+│   │   ├── layouts/
+│   │   │   └── MainLayout.jsx
+│   │   ├── lib/
+│   │   │   ├── axios.js
+│   │   │   ├── globalCallHandler.js
+│   │   │   └── socket.js
+│   │   ├── pages/
+│   │   │   ├── auth/
+│   │   │   │   ├── Login.jsx
+│   │   │   │   └── Register.jsx
+│   │   │   ├── call/
+│   │   │   │   └── CallContainer.jsx
+│   │   │   ├── Chat.jsx
+│   │   │   ├── Dashboard.jsx
+│   │   │   ├── Friends.jsx
+│   │   │   ├── Groups.jsx
+│   │   │   ├── NotFound.jsx
+│   │   │   └── Settings.jsx
+│   │   │
+│   │   ├── App.css
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── main.jsx
+│   │
+│   ├── .gitignore
+│   ├── eslint.config.js
+│   ├── package.json
+│   ├── package-lock.json
+│   ├── README.md
+│   └── vite.config.js
+│
+├── syncnet-backend/
+│   ├── src/
+│   │   ├── config/
+│   │   │   └── db.js
+│   │   │
+│   │   ├── controllers/
+│   │   │   ├── authController.js
+│   │   │   ├── groupController.js
+│   │   │   ├── messageController.js
+│   │   │   └── userController.js
+│   │   │
+│   │   ├── middleware/
+│   │   │   └── authMiddleware.js
+│   │   │
+│   │   ├── models/
+│   │   │   ├── Group.schema.js
+│   │   │   ├── Message.schema.js
+│   │   │   └── User.schema.js
+│   │   │
+│   │   ├── routes/
+│   │   │   ├── authRoutes.js
+│   │   │   ├── groupRoutes.js
+│   │   │   ├── messageRoutes.js
+│   │   │   ├── uploadRoutes.js
+│   │   │   └── userRoutes.js
+│   │   │
+│   │   ├── sockets/
+│   │   │   └── socketManager.js
+│   │   │
+│   ├── .env
+│   ├── Dockerfile
+│   ├── error.log
+│   ├── package-lock.json
+│   ├── package.json
+│   └── server.js
+│
+├── .gitlab-ci.yml
+├── nginx.conf
+├── README.md
+├── package-lock.json
+└── docker-compose.yml

@@ -8,15 +8,24 @@ export default function GroupMessageBubble({
   sender,
   showAvatar,
   onDelete,
-  onReact
+  onReact,
+  currentUserId
 }) {
   const [showReactionPicker, setShowReactionPicker] = useState(false);
   const [showDeleteOptions, setShowDeleteOptions] = useState(false);
 
-  const isDeleted = message.isDeleted;
+  // SAFE SENDER - Cách an toàn nhất
+  const safeSender = {
+  name: sender?.name || 'Unknown User',
+  avatar:
+    sender?.avatar ||
+    `https://ui-avatars.com/api/?name=${encodeURIComponent(sender?.name || 'User')}`
+};
+
+  const isDeleted = message?.isDeleted || false;
 
   const myReaction = message.reactions?.find(
-    r => r.userId?.toString() === sender?._id?.toString()
+    r => r.userId?.toString() === currentUserId?.toString()
   );
 
   const isImage = () =>
@@ -30,7 +39,6 @@ export default function GroupMessageBubble({
 
   const getUniqueReactions = () => {
     if (!message.reactions?.length) return [];
-
     const map = {};
     message.reactions.forEach(r => {
       if (!map[r.emoji]) {
@@ -38,7 +46,6 @@ export default function GroupMessageBubble({
       }
       map[r.emoji].count++;
     });
-
     return Object.values(map).slice(0, 3);
   };
 
@@ -58,38 +65,37 @@ export default function GroupMessageBubble({
     <div className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'} group relative mb-4`}>
 
       {/* Sender name */}
-      {!isOwn && showAvatar && sender && (
+      {!isOwn && showAvatar && (
         <span className="text-[10px] text-gray-400 ml-10 mb-1">
-          {sender.name}
+          {safeSender.name}
         </span>
       )}
 
       {/* Message Row */}
       <div className={`flex items-end gap-2 max-w-[75%] ${isOwn ? 'flex-row-reverse' : ''}`}>
 
-        {/* Avatar */}
-        {!isOwn && showAvatar && sender && (
+        {/* Avatar - AN TOÀN HOÀN TOÀN */}
+        {!isOwn && showAvatar && (
           <img
-            src={
-              sender.avatar ||
-              `https://ui-avatars.com/api/?name=${encodeURIComponent(sender.name)}`
-            }
+            src={safeSender.avatar}
             className="w-8 h-8 rounded-full object-cover mb-1"
-            alt={sender.name}
+            alt={safeSender.name}
+            onError={(e) => {
+              e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(safeSender.name)}`;
+            }}
           />
         )}
 
         {!isOwn && !showAvatar && <div className="w-8" />}
 
-        {/* Bubble */}
+        {/* Bubble content - giữ nguyên phần còn lại của bạn */}
         <div className={`p-3 rounded-2xl shadow-sm ${
           isOwn
             ? 'bg-primary text-white rounded-tr-none'
             : 'bg-gray-100 dark:bg-white/10 dark:text-white rounded-tl-none border dark:border-white/5'
         }`}>
 
-          {/* CONTENT */}
-          {isImage() && (
+          {isImage() && message?.fileUrl && (
             <img
               src={message.fileUrl}
               className="rounded-xl mb-2 max-h-64 object-contain cursor-pointer"
@@ -133,7 +139,7 @@ export default function GroupMessageBubble({
             </div>
           )}
 
-          {message.content && (
+          {message?.content && (
             <p className="text-sm whitespace-pre-wrap break-words">
               {message.content}
             </p>
@@ -143,7 +149,7 @@ export default function GroupMessageBubble({
           <div className={`text-[9px] mt-1 flex justify-end gap-1 font-bold ${
             isOwn ? 'text-blue-100' : 'text-gray-400'
           }`}>
-            {new Date(message.createdAt).toLocaleTimeString([], {
+            {message?.createdAt && new Date(message.createdAt).toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit'
             })}
@@ -156,7 +162,7 @@ export default function GroupMessageBubble({
         </div>
       </div>
 
-      {/* ✅ ACTIONS ROW (FIXED BELOW BUBBLE) */}
+      {/* Phần dưới này giữ nguyên như code cũ của bạn (actions, reactions, emoji picker, delete modal) */}
       {!isDeleted && (
         <div
           className={`
@@ -165,7 +171,6 @@ export default function GroupMessageBubble({
             ${isOwn ? 'justify-end mr-2' : 'ml-10'}
           `}
         >
-          {/* Reaction */}
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -202,7 +207,6 @@ export default function GroupMessageBubble({
         </div>
       )}
 
-      {/* Reactions display */}
       {uniqueReactions.length > 0 && (
         <div className={`flex mt-1 ${isOwn ? 'justify-end mr-10' : 'ml-10'}`}>
           {uniqueReactions.map((react, idx) => (
@@ -222,7 +226,6 @@ export default function GroupMessageBubble({
         </div>
       )}
 
-      {/* Emoji Picker */}
       {showReactionPicker && (
         <div className="absolute z-50 mt-2">
           <EmojiPicker
@@ -238,7 +241,6 @@ export default function GroupMessageBubble({
         </div>
       )}
 
-      {/* Delete Modal */}
       {showDeleteOptions && (
         <div
           className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50"

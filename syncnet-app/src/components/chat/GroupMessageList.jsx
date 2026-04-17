@@ -10,7 +10,8 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
 
   const groupMessagesByDate = () => {
     const groups = {};
-    messages.forEach(msg => {
+    (messages || []).forEach(msg => {
+      if (!msg || !msg.createdAt) return; 
       const date = new Date(msg.createdAt).toLocaleDateString();
       if (!groups[date]) groups[date] = [];
       groups[date].push(msg);
@@ -22,8 +23,40 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
   const today = new Date().toLocaleDateString();
 
   const getSender = (senderId) => {
-    const id = typeof senderId === 'object' ? senderId._id : senderId;
-    return groupMembers.find(m => m._id === id);
+    if (!senderId) {
+      return { _id: null, name: 'Unknown', avatar: null };
+    }
+
+    const id =
+      typeof senderId === 'object'
+        ? senderId?._id?.toString()
+        : senderId?.toString();
+
+    const member = (groupMembers || []).find(
+  (m) => m && m._id && m._id.toString() === id
+);
+
+return member
+  ? {
+      _id: member._id,
+      name: member.name || 'Unknown User',
+      avatar:
+        member.avatar ||
+        `https://ui-avatars.com/api/?name=${encodeURIComponent(member.name || 'User')}`
+    }
+  : {
+      _id: id,
+      name: 'Unknown User',
+      avatar: `https://ui-avatars.com/api/?name=Unknown`
+    };
+
+    return (
+      member ?? {
+        _id: id,
+        name: 'Unknown',
+        avatar: null,
+      }
+    );
   };
 
   return (
@@ -36,21 +69,27 @@ export default function GroupMessageList({ messages, currentUserId, groupMembers
             </span>
           </div>
           
-          {msgs.map((msg, idx) => {
-            const sender = getSender(msg.senderId);
-            const showAvatar = !(msg.senderId === currentUserId || 
-              (typeof msg.senderId === 'object' && msg.senderId._id === currentUserId)) && 
-              (idx === 0 || msgs[idx - 1]?.senderId !== msg.senderId);
-            
+          {(msgs || []).filter(msg => msg && msg._id && msg.createdAt).map((msg, idx) => {
+            const getId = (id) =>
+              typeof id === 'object' ? id?._id?.toString() : id?.toString();
+
+            const senderId = getId(msg?.senderId);
+            const sender = getSender(senderId) || {_id: null, name: 'Unknown User', 'avatar': 'https://ui-avatars.com/api/?name=Unknown'};
+            const prevSenderId = getId(msgs[idx - 1]?.senderId);
+            const isOwn = senderId === currentUserId?.toString();
+
+            const showAvatar =
+              !isOwn && (idx === 0 || prevSenderId !== senderId);
             return (
               <GroupMessageBubble
                 key={msg._id}
                 message={msg}
-                isOwn={msg.senderId === currentUserId || (typeof msg.senderId === 'object' && msg.senderId._id === currentUserId)}
+                isOwn={msg.senderId === currentUserId?.toString() || (typeof msg.senderId === 'object' && msg.senderId._id === currentUserId)}
                 sender={sender}
                 showAvatar={showAvatar}
                 onDelete={onDeleteMessage}
                 onReact={onReactMessage}
+                currentUserId={currentUserId}
               />
             );
           })}

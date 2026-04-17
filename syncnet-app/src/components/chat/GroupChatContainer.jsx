@@ -15,6 +15,13 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
   const [partnerTyping, setPartnerTyping] = useState(false);
   
   const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+  if (!group || !group._id) {
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <p>Loading group...</p>
+      </div>
+    );
+  }
   const processedMessagesRef = useRef(new Set());
   const messagesEndRef = useRef(null);
   const selectedGroupRef = useRef(null);
@@ -36,8 +43,12 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
           api.get(`/messages/group/${group._id}`),
           api.get(`/groups/${group._id}/members`)
         ]);
-        setMessages(messagesRes.data || []);
-        setGroupMembers(membersRes.data || []);
+        const cleanMessages = (messagesRes.data || []).filter(
+          m => m && m._id && m.createdAt
+        );
+
+        setMessages(cleanMessages);
+        setGroupMembers((membersRes.data || []).filter(m => m && m._id));
         processedMessagesRef.current.clear();
       } catch (err) {
         console.error('Failed to load group data:', err);
@@ -60,8 +71,8 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
     if (!socket || !group?._id) return;
 
     // Join group room
-    socket.emit('join_room', group._id);
-
+    //socket.emit('join_room', group._id);
+    socket.emit('join_room', group._id.toString());
     const handleReceiveMessage = (msg) => {
       if (!processedMessagesRef.current.has(msg._id)) {
         processedMessagesRef.current.add(msg._id);
@@ -123,7 +134,8 @@ export default function GroupChatContainer({ group, onGroupUpdate, onBack }) {
       socket.off('user_stop_typing', handleStopTyping);
       socket.off('message_deleted', handleMessageDeleted);
       socket.off('message_reaction', handleReactionUpdate);
-      socket.emit('leave_room', group._id);
+      //socket.emit('leave_room', group._id);
+      socket.emit('leave_room', group._id.toString());
     };
   }, [group?._id, currentUser._id]);
 
@@ -190,6 +202,7 @@ const handleSendMessage = async (content, files = []) => {
         
         const payload = {
           content: '',
+          messageType: fileType,
           fileUrl: fileData.url,
           fileType: fileType,  // Use detected fileType from original file
           fileName: fileData.fileName || originalFile.name,
@@ -314,14 +327,22 @@ const handleSendMessage = async (content, files = []) => {
         <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md shrink-0">
           <div className="flex items-center gap-3">
             <div className="relative">
-              <img 
-                src={group.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(group.name)}&background=6366f1&color=fff`}
-                className="w-10 h-10 rounded-full object-cover"
-                alt={group.name}
+              <img
+                  src={
+                      group?.avatar
+                          ? group.avatar
+                          : `https://ui-avatars.com/api/?name=${encodeURIComponent(group?.name || 'Group')}&background=6366f1&color=fff`
+                  }
+                  className="w-10 h-10 rounded-full object-cover"
+                  alt={group?.name || 'Group'}
               />
+
+              <h3 className="font-bold dark:text-white">
+                {group?.name || 'Group'}
+              </h3>
             </div>
             <div>
-              <h3 className="font-bold dark:text-white">{group.name}</h3>
+              <h3 className="font-bold dark:text-white">{group?.name || 'Group'}</h3>
               <p className="text-[10px] text-gray-500">
                 {groupMembers.length} {groupMembers.length === 1 ? 'member' : 'members'}
               </p>
@@ -342,14 +363,22 @@ const handleSendMessage = async (content, files = []) => {
 
 {/* Messages Area */}
 <div className="flex-1 overflow-y-auto">
-  <GroupMessageList
-    messages={messages}
-    currentUserId={currentUser._id}
-    groupMembers={groupMembers}
-    onDeleteMessage={handleDeleteMessage}
-    onReactMessage={handleReaction}
-    partnerTyping={partnerTyping}
-  />
+  
+  {groupMembers && groupMembers.length > 0 ? (
+    <GroupMessageList
+      messages={messages}
+      currentUserId={currentUser._id}
+      groupMembers={groupMembers}
+      onDeleteMessage={handleDeleteMessage}
+      onReactMessage={handleReaction}
+      partnerTyping={partnerTyping}
+    />
+  ) : (
+    <div className="flex items-center justify-center h-full text-gray-500">
+      Loading members...
+    </div>
+  )}
+
   <div ref={messagesEndRef} />
 </div>
 

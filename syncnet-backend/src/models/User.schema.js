@@ -24,7 +24,9 @@ const userSchema = new mongoose.Schema(
         },
         avatar: {
             type: String,
-            default: 'https://icon-library.com/images/anonymous-avatar-icon/anonymous-avatar-icon-25.jpg',
+            default: function () {
+                return `https://ui-avatars.com/api/?name=${encodeURIComponent(this.name || 'User')}`;
+            }
         },
         isOnline: {
             type: Boolean,

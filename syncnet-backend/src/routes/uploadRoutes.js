@@ -53,10 +53,10 @@ router.post('/', protect, upload.array('files', 10), (req, res) => {
         return res.status(400).json({ message: "No files" });
     }
 
-    const baseUrl = process.env.BASE_URL || "http://localhost:3000";
-
+    //const baseUrl = process.env.BASE_URL || "http://localhost:3000";
+    //const baseUrl = process.env.BASE_URL || "http://localhost";
     const files = req.files.map(file => ({
-        url: `${baseUrl}/uploads/${file.filename}`,
+        url: `/uploads/${file.filename}`, 
         fileType: file.mimetype,
         fileName: file.originalname
     }));

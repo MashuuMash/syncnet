@@ -16,10 +16,11 @@ const createGroup = async (req, res) => {
             : [...members, req.user._id];
 
         const group = await Group.create({
-            name,
-            admin: req.user._id,
-            members: groupMembers
-        });
+    name,
+    avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}`,
+    admin: req.user._id,
+    members: groupMembers
+});
 
         // REALTIME
         if (req.io) {
@@ -59,8 +60,18 @@ const getGroupMembers = async (req, res) => {
 
         if (!group) return res.status(404).json({ message: 'Group not found' });
 
-        res.json(group.members);
-
+        //res.json(group.members.filter(Boolean));
+        const validMembers = group.members
+            .filter(m => m != null)  // bỏ null/undefined
+            .map(m => ({
+                _id: m._id,
+                name: m.name || 'Unknown User',
+                avatar:
+  m.avatar ||
+  `https://ui-avatars.com/api/?name=${encodeURIComponent(m.name || 'User')}`,
+                isOnline: m.isOnline || false
+            }));
+        res.json(validMembers);
     } catch (error) {
         res.status(500).json({ message: 'Server Error' });
     }
