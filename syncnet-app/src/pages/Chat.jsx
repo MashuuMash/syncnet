@@ -6,6 +6,7 @@ import { socketService } from '../lib/socket';
 import EmojiPicker from 'emoji-picker-react';
 import CallContainer from './call/CallContainer';
 import ProfilePopup from '../components/ProfilePopup';
+import GroupChatContainer from '../components/chat/GroupChatContainer';
 
 export default function Chat({ isArchiveMode = false }) {
     const location = useLocation();
@@ -221,15 +222,17 @@ export default function Chat({ isArchiveMode = false }) {
             } catch (e) { console.error("Friends fetch failed", e); }
 
             try {
-                const [userRes, partnersRes, convRes] = await Promise.all([
+                const [userRes, partnersRes, convRes, groupsRes] = await Promise.all([
                     api.get('/users/me'),
                     api.get('/users/chat-all-partners').catch(() => ({ data: [] })),
-                    api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} }))
+                    api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} })),
+                    api.get('/groups').catch(() => ({ data: [] }))
                 ]);
 
                 const archivedChats = userRes.data.archivedChats || [];
                 const convMap = convRes.data || {};
                 const partnersData = partnersRes.data || [];
+                const groupsData = (groupsRes.data || []).map(g => ({ ...g, isGroup: true }));
 
 
                 const combinedUsers = [...partnersData];
@@ -239,7 +242,7 @@ export default function Chat({ isArchiveMode = false }) {
                     }
                 });
 
-                const allContacts = [...combinedUsers];
+                const allContacts = [...combinedUsers, ...groupsData];
                 const filteredContacts = allContacts.filter(c => {
                     const isArchived = archivedChats.includes(c._id.toString());
                     return isArchiveMode ? isArchived : !isArchived;
@@ -1192,7 +1195,7 @@ export default function Chat({ isArchiveMode = false }) {
                     </div>
                 </div>
                 <div className="flex-1 overflow-y-auto p-2 space-y-1">
-                    {contacts.filter(c => !c.isGroup).filter(c => c.name?.toLowerCase().includes(searchTerm.toLowerCase())).map(contact => (
+                    {contacts.filter(c => c.name?.toLowerCase().includes(searchTerm.toLowerCase())).map(contact => (
                         <div
                             key={contact._id}
                             onClick={() => setSelectedUser(contact)}
@@ -1200,7 +1203,13 @@ export default function Chat({ isArchiveMode = false }) {
                         >
                             <div className="flex items-center gap-3">
                                 <div className="relative">
-                                    <img src={contact.avatar || 'https://via.placeholder.com/150'} className="w-12 h-12 rounded-full object-cover" alt="avatar" />
+                                    {contact.isGroup ? (
+                                        <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-lg">
+                                            {contact.name?.charAt(0).toUpperCase()}
+                                        </div>
+                                    ) : (
+                                        <img src={contact.avatar || 'https://via.placeholder.com/150'} className="w-12 h-12 rounded-full object-cover" alt="avatar" />
+                                    )}
                                     {!contact.isGroup && contact.isOnline && <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
                                 </div>
                                 <div>
@@ -1256,7 +1265,7 @@ export default function Chat({ isArchiveMode = false }) {
                         </div>
                     ))}
 
-                    {contacts.filter(c => !c.isGroup).length === 0 && (
+                    {contacts.filter(c => c.name?.toLowerCase().includes(searchTerm.toLowerCase())).length === 0 && (
                         <div className="text-center py-8 text-gray-400">
                             <p className="text-sm">No conversations yet</p>
                             <p className="text-xs mt-1">Start chatting with your friends!</p>
@@ -1270,7 +1279,12 @@ export default function Chat({ isArchiveMode = false }) {
             <div className="flex-1 flex overflow-hidden bg-white dark:bg-transparent h-full">
                 {/* Main Column (Header + Messages + Input) */}
                 <div className="flex-1 flex flex-col min-w-0 border-r dark:border-white/5 relative">
-                    {selectedUser ? (
+                    {selectedUser?.isGroup ? (
+                        <GroupChatContainer
+                            group={selectedUser}
+                            onGroupUpdate={(updated) => setSelectedUser(prev => prev ? { ...prev, ...updated } : null)}
+                        />
+                    ) : selectedUser ? (
                         <>
                             {/* Header */}
                             <div className="p-4 border-b dark:border-white/10 flex justify-between items-center bg-white/50 dark:bg-black/20 backdrop-blur-md z-10 shrink-0">

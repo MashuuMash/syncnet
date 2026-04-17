@@ -183,26 +183,7 @@ export default function Groups() {
       {/* If a group is selected for chat, show the chat interface */}
       {selectedGroupForChat ? (
         <div className="flex-1 flex flex-col">
-          {/* Back button header */}
-          <div className="p-4 border-b dark:border-white/10 bg-white/50 dark:bg-black/20 backdrop-blur-md flex items-center gap-3">
-            <button
-              onClick={handleBackToGroups}
-              className="p-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full transition-colors"
-            >
-              <ArrowLeft size={20} className="text-gray-600 dark:text-gray-400" />
-            </button>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-primary/10 dark:bg-primary/20 rounded-xl flex items-center justify-center text-primary">
-                <Hash size={18} />
-              </div>
-              <div>
-                <h3 className="font-bold dark:text-white">{selectedGroupForChat.name}</h3>
-                <p className="text-xs text-gray-500">{selectedGroupForChat.members?.length || 0} members</p>
-              </div>
-            </div>
-          </div>
-          
-          {/* Group Chat Container */}
+          {/* Group Chat Container - Se hien thi toan man hinh thay the sidebar ben trai luon */}
           <GroupChatContainer
             group={selectedGroupForChat}
             onBack={handleBackToGroups}

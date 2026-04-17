@@ -25,12 +25,12 @@ export default function Settings() {
   const [hideOnlineStatus, setHideOnlineStatus] = useState(user.hideOnlineStatus || false);
 
   useEffect(() => {
-    // Optionally fetch /users/me to get fresh data
     api.get('/users/me').then(res => {
         setUser(res.data);
         setName(res.data.name);
         setBio(res.data.bio || '');
         setAvatarPreview(res.data.avatar);
+        setHideOnlineStatus(res.data.hideOnlineStatus || false);
         localStorage.setItem('user', JSON.stringify(res.data));
     }).catch(console.error);
   }, []);
@@ -81,6 +81,9 @@ export default function Settings() {
             }
         }
         setPasswordError('');
+    } else {
+        // Clear password errors if not in privacy tab
+        setPasswordError('');
     }
 
     try {
@@ -103,7 +106,11 @@ export default function Settings() {
     } catch (err) {
         console.error('Lỗi update profile:', err);
         if (err.response?.data?.message) {
-            setPasswordError(err.response.data.message);
+            if (activeTab === 'privacy') {
+                setPasswordError(err.response.data.message);
+            } else {
+                alert(err.response.data.message);
+            }
         } else {
             alert('Cập nhật thất bại!');
         }
@@ -313,7 +320,19 @@ export default function Settings() {
                                   
                                   {/* Toggle Switch */}
                                   <button 
-                                      onClick={() => setHideOnlineStatus(!hideOnlineStatus)}
+                                      onClick={async () => {
+                                          const newVal = !hideOnlineStatus;
+                                          setHideOnlineStatus(newVal);
+                                          try {
+                                              const res = await api.put('/users/profile', { hideOnlineStatus: newVal });
+                                              const updatedUser = { ...user, hideOnlineStatus: newVal };
+                                              setUser(updatedUser);
+                                              localStorage.setItem('user', JSON.stringify(updatedUser));
+                                          } catch (err) {
+                                              console.error('Failed to save ghost mode:', err);
+                                              setHideOnlineStatus(!newVal); // rollback
+                                          }
+                                      }}
                                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 dark:focus:ring-offset-[#1a1a1a] ${hideOnlineStatus ? 'bg-primary' : 'bg-gray-200 dark:bg-white/10'}`}
                                   >
                                       <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${hideOnlineStatus ? 'translate-x-6' : 'translate-x-1'}`} />
