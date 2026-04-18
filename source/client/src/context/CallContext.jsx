@@ -64,6 +64,9 @@ export const CallProvider = ({ children }) => {
                 return;
             }
 
+            // Xóa sạch các ứng viên IP cũ từ cuộc gọi trước
+            pendingCandidatesRef.current = [];
+
             ringtoneRef.current.loop = true;
             ringtoneRef.current.play().catch(() => {});
 
@@ -102,10 +105,14 @@ export const CallProvider = ({ children }) => {
         };
 
         const handleIce = async ({ candidate }) => {
-            if (!peerRef.current) return;
-            if (peerRef.current.remoteDescription) {
-                await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+            if (peerRef.current && peerRef.current.remoteDescription) {
+                try {
+                    await peerRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+                } catch (e) {
+                    console.error("[CallContext] Add ICE Error:", e);
+                }
             } else {
+                console.log("[CallContext] Buffering early ICE candidate");
                 pendingCandidatesRef.current.push(candidate);
             }
         };
