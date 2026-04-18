@@ -753,6 +753,10 @@ export default function Chat({ isArchiveMode = false }) {
 
     const handleStartCall = (isVideo = false) => {
         if (!selectedUser) return;
+        if (selectedUser.isGroup) {
+            alert('Tính năng gọi nhóm đang được phát triển vì đây là hệ thống gọi P2P 1-1.');
+            return;
+        }
         startCall(selectedUser._id, isVideo, selectedUser.name, selectedUser.avatar);
     };
 
