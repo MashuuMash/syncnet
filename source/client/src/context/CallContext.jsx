@@ -193,12 +193,23 @@ export const CallProvider = ({ children }) => {
             const peer = new RTCPeerConnection({
                 iceServers: [
                     { urls: 'stun:stun.l.google.com:19302' },
-                    // Cấu hình TURN server tại đây nếu deploy lên server thực tế để vượt NAT
-                    // {
-                    //   urls: "turn:YOUR_TURN_SERVER_URL",
-                    //   username: "YOUR_USERNAME",
-                    //   credential: "YOUR_PASSWORD"
-                    // }
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    // Public test TURN server (Slower, but works for NAT traversal)
+                    {
+                        urls: "turn:openrelay.metered.ca:80",
+                        username: "openrelayproject",
+                        credential: "openrelayproject"
+                    },
+                    {
+                        urls: "turn:openrelay.metered.ca:443",
+                        username: "openrelayproject",
+                        credential: "openrelayproject"
+                    },
+                    {
+                        urls: "turn:openrelay.metered.ca:443?transport=tcp",
+                        username: "openrelayproject",
+                        credential: "openrelayproject"
+                    }
                 ]
             });
             peerRef.current = peer;
