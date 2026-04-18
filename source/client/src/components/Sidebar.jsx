@@ -29,7 +29,8 @@ export default function Sidebar() {
   const user = JSON.parse(localStorage.getItem('user')) || { name: 'You' };
   const location = useLocation();
 
-  const isChatOpen = location.pathname === '/chat' && !!location.state?.selectedUser;
+  const isChatOpen = (location.pathname.startsWith('/chat/') && location.pathname !== '/chat') || 
+                     (location.pathname.startsWith('/archive/') && location.pathname !== '/archive');
 
   return (
     <>

@@ -113,6 +113,21 @@ export const CallProvider = ({ children }) => {
         const handleCallEnd = ({ rejected }) => {
             console.log('[CallContext] call:end received, rejected=', rejected);
             callMetaRef.current.remoteEnd = true;
+            
+            // Xử lý lưu tin nhắn lịch sử nếu mình là người gọi nhưng đối phương cúp máy
+            if (callMetaRef.current.clicker && !callSavedRef.current) {
+                const duration = callStartTimeRef.current
+                    ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
+                    : 0;
+                
+                const { targetUserId, accepted } = callMetaRef.current;
+                let status = 'ended';
+                if (!accepted) status = rejected ? 'rejected' : 'missed';
+
+                callSavedRef.current = true;
+                saveCallMessage(status, duration, targetUserId);
+            }
+
             if (rejected) {
                 callMetaRef.current.rejected = true;
                 setCallStatus('rejected');
@@ -120,7 +135,6 @@ export const CallProvider = ({ children }) => {
             } else {
                 playSfx(sfxCallEndRef, { volume: 0.4 });
             }
-            // Use setCallState with functional form to avoid stale closure in cleanupCall
             cleanupCallInternal();
         };
 
@@ -177,7 +191,15 @@ export const CallProvider = ({ children }) => {
             setLocalStream(stream);
 
             const peer = new RTCPeerConnection({
-                iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    // Cấu hình TURN server tại đây nếu deploy lên server thực tế để vượt NAT
+                    // {
+                    //   urls: "turn:YOUR_TURN_SERVER_URL",
+                    //   username: "YOUR_USERNAME",
+                    //   credential: "YOUR_PASSWORD"
+                    // }
+                ]
             });
             peerRef.current = peer;
 
@@ -244,7 +266,14 @@ export const CallProvider = ({ children }) => {
             setLocalStream(stream);
 
             const peer = new RTCPeerConnection({
-                iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    // {
+                    //   urls: "turn:YOUR_TURN_SERVER_URL",
+                    //   username: "YOUR_USERNAME",
+                    //   credential: "YOUR_PASSWORD"
+                    // }
+                ]
             });
             peerRef.current = peer;
 

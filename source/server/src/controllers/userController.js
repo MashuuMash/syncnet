@@ -74,7 +74,21 @@ const acceptFriendRequest = async (req, res) => {
         });
 
         if (req.io) {
+            // Thông báo cho sender là đã được accept
             req.io.to(id).emit('friend_request_accepted', { from: req.user._id.toString() });
+
+            // Đồng bộ trạng thái Online của hai người cho nhau ngay lập tức
+            const me = await User.findById(req.user._id).select('isOnline hideOnlineStatus');
+            const friend = await User.findById(id).select('isOnline hideOnlineStatus');
+
+            // Gửi trạng thái của tôi cho friend (nếu tôi ko ẩn)
+            if (!me.hideOnlineStatus) {
+                req.io.to(id).emit('user_status_change', { userId: req.user._id.toString(), isOnline: me.isOnline });
+            }
+            // Gửi trạng thái của friend cho tôi (nếu friend ko ẩn)
+            if (!friend.hideOnlineStatus) {
+                req.io.to(req.user._id.toString()).emit('user_status_change', { userId: id.toString(), isOnline: friend.isOnline });
+            }
         }
 
         res.json({ message: "Friend request accepted" });

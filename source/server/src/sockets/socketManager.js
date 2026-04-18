@@ -88,11 +88,27 @@ const handleSockets = (io) => {
 
         socket.on('disconnect', async () => {
             console.log(`User disconnected: ${userId} (Socket: ${socket.id})`);
-            await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: Date.now() });
             
-            if (!socket.user.hideOnlineStatus) {
-                io.emit('user_status_change', { userId: userId.toString(), isOnline: false });
-            }
+            // Wait 2 seconds (grace period) to handle page refresh or multi-tab usage
+            setTimeout(async () => {
+                try {
+                    // Check if any sockets for this user still exist across the cluster
+                    const activeSockets = await io.in(userId.toString()).fetchSockets();
+                    
+                    if (activeSockets.length === 0) {
+                        await User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: Date.now() });
+                        
+                        if (!socket.user.hideOnlineStatus) {
+                            io.emit('user_status_change', { userId: userId.toString(), isOnline: false });
+                        }
+                        console.log(`User ${userId} is now officially Offline (all sockets closed)`);
+                    } else {
+                        console.log(`User ${userId} still has ${activeSockets.length} active socket(s). Keeping Online.`);
+                    }
+                } catch (err) {
+                    console.error('Error in distributed presence check:', err);
+                }
+            }, 2000);
         });
         socket.on('send_message', (msg) => {
         const senderId = socket.user._id.toString();

@@ -1,17 +1,19 @@
 import { useState, useRef, useEffect } from 'react';
-import { Phone, Video, Paperclip, Mic, Send, Search, Image as ImageIcon, X, MoreVertical, UserMinus, Info, Smile, ChevronRight as ChevronRightIcon, ChevronLeft, UserPlus, Users2, Check, Hash, Trash2, MessageCircle } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import api from '../lib/axios';
 import { socketService } from '../lib/socket';
 import EmojiPicker from 'emoji-picker-react';
 import ProfilePopup from '../components/ProfilePopup';
 import GroupChatContainer from '../components/chat/GroupChatContainer';
 import { useCall } from '../context/CallContext';
+import { ChevronLeft, Phone, Video, Info, Search, Smile, Trash2, Paperclip, MoreVertical, MessageCircle, Check, Users2, Hash, X, Send, Mic, Image as ImageIcon, UserMinus, UserPlus } from 'lucide-react';
 
 export default function Chat({ isArchiveMode = false }) {
+    const { chatId } = useParams();
+    const navigate = useNavigate();
     const location = useLocation();
     const [contacts, setContacts] = useState([]);
-    const [selectedUser, setSelectedUser] = useState(location.state?.selectedUser || null);
+    const [selectedUser, setSelectedUser] = useState(null);
     const [messages, setMessages] = useState([]);
     const [inputText, setInputText] = useState('');
     const [showInfoSidebar, setShowInfoSidebar] = useState(false);
@@ -261,12 +263,14 @@ export default function Chat({ isArchiveMode = false }) {
             socket.on('group_removed', handleRefreshSidebar);
             socket.on('group_updated', handleRefreshSidebar);
             socket.on('group_deleted', handleRefreshSidebar);
+            socket.on('friend_request_accepted', handleRefreshSidebar);
 
             return () => {
                 socket.off('group_added', handleRefreshSidebar);
                 socket.off('group_removed', handleRefreshSidebar);
                 socket.off('group_updated', handleRefreshSidebar);
                 socket.off('group_deleted', handleRefreshSidebar);
+                socket.off('friend_request_accepted', handleRefreshSidebar);
             };
         }
     }, [isArchiveMode, location.pathname]);
@@ -483,13 +487,26 @@ export default function Chat({ isArchiveMode = false }) {
     }, [selectedUser]);
 
     useEffect(() => {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
+        if (!chatId) {
+            setSelectedUser(null);
+            return;
+        }
+        
+        const contact = contacts.find(c => c._id === chatId);
+        if (contact) {
+            setSelectedUser(contact);
+        } else if (chatId) {
+             // If not in sidebar, maybe it's a new friend
+             api.get(`/users/${chatId}`).then(res => {
+                 setSelectedUser({ ...res.data, isOnline: false }); // Will sync with socket
+             }).catch(() => {});
+        }
+    }, [chatId, contacts]);
 
-    // Scroll khi typing (optional)
-    useEffect(() => {
-        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [partnerTyping]);
+    const handleSelectContact = (contact) => {
+        const path = isArchiveMode ? `/archive/${contact._id}` : `/chat/${contact._id}`;
+        navigate(path);
+    };
     useEffect(() => {
         return () => {
             previewImages.forEach(p => URL.revokeObjectURL(p.url));
@@ -794,59 +811,52 @@ export default function Chat({ isArchiveMode = false }) {
                     {contacts.filter(c => c.name?.toLowerCase().includes(searchTerm.toLowerCase())).map(contact => (
                         <div
                             key={contact._id}
-                            onClick={() => setSelectedUser(contact)}
-                            className={`flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors relative group ${selectedUser?._id === contact._id ? 'bg-primary/10 dark:bg-primary/20' : 'hover:bg-white dark:hover:bg-white/5'}`}
+                            onClick={() => handleSelectContact(contact)}
+                            className={`flex items-center justify-between p-3.5 rounded-2xl cursor-pointer transition-all duration-300 relative group mb-1 ${selectedUser?._id === contact._id ? 'bg-primary text-white shadow-lg shadow-primary/20' : 'hover:bg-white dark:hover:bg-white/5 border border-transparent'}`}
                         >
-                            <div className="flex items-center gap-3">
-                                <div className="relative">
-                                    {contact.isGroup ? (
-                                        <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary font-bold text-lg">
-                                            {contact.name?.charAt(0).toUpperCase()}
-                                        </div>
-                                    ) : (
-                                        <img
-                                            src={contact.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.name || 'U')}&background=6366f1&color=fff`}
-                                            className="w-12 h-12 rounded-full object-cover cursor-pointer"
-                                            alt="avatar"
-                                            onError={(e) => {
-                                                e.currentTarget.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.name || 'U')}&background=6366f1&color=fff`;
-                                            }}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setViewingProfileId(contact._id);
-                                            }}
-                                            title="View profile"
-                                        />
+                            <div className="flex items-center gap-3.5 overflow-hidden w-full">
+                                <div className="relative shrink-0">
+                                    <img
+                                        src={contact.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.name || 'U')}&background=6366f1&color=fff`}
+                                        className="w-12 h-12 rounded-full object-cover border-2 border-white/20"
+                                        alt={contact.name}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setViewingProfileId(contact._id);
+                                        }}
+                                    />
+                                    {!contact.isGroup && contact.isOnline && (
+                                        <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 rounded-full border-2 border-white dark:border-cyber-bg shadow-sm"></span>
                                     )}
-                                    {!contact.isGroup && contact.isOnline && <span className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-gray-900"></span>}
                                 </div>
-                                <div>
-                                    <div className="flex items-center justify-between gap-1 w-full">
-                                        <h4 className="font-bold dark:text-white truncate max-w-[120px]">{contact.name}</h4>
-                                        <span className="text-[10px] text-gray-400 font-medium">{contact.lastTime}</span>
+                                <div className="flex-1 min-w-0 flex flex-col justify-center">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <h4 className={`font-black text-sm truncate ${selectedUser?._id === contact._id ? 'text-white' : 'dark:text-white'}`}>
+                                            {contact.name}
+                                        </h4>
+                                        <span className={`text-[10px] whitespace-nowrap font-bold opacity-60`}>
+                                            {contact.lastTime}
+                                        </span>
                                     </div>
-                                    <p className={`text-xs truncate w-40 ${unreadCounts[contact._id] ? 'font-black text-primary' : 'text-gray-500'}`}>
-                                        {contact.lastMessage}
-                                    </p>
+                                    <div className="flex items-center justify-between gap-2 mt-0.5">
+                                        <p className={`text-xs truncate font-medium ${selectedUser?._id === contact._id ? 'text-blue-50' : 'text-gray-500 dark:text-gray-400'}`}>
+                                            {contact.lastMessage || (contact.isGroup ? 'Group Chat' : 'Start a conversation')}
+                                        </p>
+                                        {unreadCounts[contact._id] > 0 && (
+                                            <div className="bg-red-500 text-white text-[9px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-black animate-pulse shadow-md shrink-0">
+                                                {unreadCounts[contact._id]}
+                                            </div>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-1">
-                                {/* Unread Badge Logic */}
-                                {unreadCounts[contact._id] > 0 && (
-                                    <div className="w-6 h-6 rounded-full bg-primary text-white text-[10px] flex items-center justify-center font-bold">
-                                        {unreadCounts[contact._id]}
-                                    </div>
-                                )}
-
-                                {/* More Button */}
-                                <button
-                                    onClick={(e) => { e.stopPropagation(); setPopoverOpen(popoverOpen === contact._id ? null : contact._id); }}
-                                    className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-lg text-gray-500 transition-all"
-                                >
-                                    <MoreVertical size={16} />
-                                </button>
-                            </div>
+                            <button
+                                onClick={(e) => { e.stopPropagation(); setPopoverOpen(popoverOpen === contact._id ? null : contact._id); }}
+                                className="opacity-0 group-hover:opacity-100 p-1.5 hover:bg-gray-200 dark:hover:bg-white/10 rounded-lg text-gray-500 transition-all shrink-0"
+                            >
+                                <MoreVertical size={16} />
+                            </button>
 
                             {/* Popover Menu */}
                             {popoverOpen === contact._id && (
@@ -899,7 +909,7 @@ export default function Chat({ isArchiveMode = false }) {
                                 <div className="flex items-center gap-3">
                                     {/* Back Button for Mobile */}
                                     <button 
-                                        onClick={() => setSelectedUser(null)}
+                                        onClick={() => navigate(isArchiveMode ? '/archive' : '/chat')}
                                         className="md:hidden p-2 -ml-2 hover:bg-gray-100 dark:hover:bg-white/10 rounded-full text-gray-500"
                                     >
                                         <ChevronLeft size={24} />
