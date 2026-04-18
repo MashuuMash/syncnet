@@ -81,6 +81,8 @@ setGroupMembers(filteredMembers);
     //socket.emit('join_room', group._id);
     socket.emit('join_room', group._id.toString());
     const handleReceiveMessage = (msg) => {
+      if (!msg.groupId || msg.groupId.toString() !== group._id.toString()) return;
+
       if (!processedMessagesRef.current.has(msg._id)) {
         processedMessagesRef.current.add(msg._id);
         

@@ -205,18 +205,15 @@ export default function Chat({ isArchiveMode = false }) {
             } catch (e) { console.error("Friends fetch failed", e); }
 
             try {
-                const [userRes, partnersRes, convRes, groupsRes] = await Promise.all([
+                const [userRes, partnersRes, convRes] = await Promise.all([
                     api.get('/users/me'),
                     api.get('/users/chat-all-partners').catch(() => ({ data: [] })),
-                    api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} })),
-                    api.get('/groups').catch(() => ({ data: [] }))
+                    api.get(isArchiveMode ? '/messages/archived-conversations' : '/messages/conversations').catch(() => ({ data: {} }))
                 ]);
 
                 const archivedChats = userRes.data.archivedChats || [];
                 const convMap = convRes.data || {};
                 const partnersData = partnersRes.data || [];
-                const groupsData = (groupsRes.data || []).map(g => ({ ...g, isGroup: true }));
-
 
                 const combinedUsers = [...partnersData];
                 friendsData.forEach(f => {
@@ -225,7 +222,7 @@ export default function Chat({ isArchiveMode = false }) {
                     }
                 });
 
-                const allContacts = [...combinedUsers, ...groupsData];
+                const allContacts = [...combinedUsers];
                 const filteredContacts = allContacts.filter(c => {
                     const isArchived = archivedChats.includes(c._id.toString());
                     return isArchiveMode ? isArchived : !isArchived;
