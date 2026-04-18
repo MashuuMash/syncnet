@@ -194,6 +194,9 @@ export const CallProvider = ({ children }) => {
                 iceServers: [
                     { urls: 'stun:stun.l.google.com:19302' },
                     { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:stun2.l.google.com:19302' },
+                    { urls: 'stun:stun3.l.google.com:19302' },
+                    { urls: 'stun:stun4.l.google.com:19302' },
                     // Public test TURN server (Slower, but works for NAT traversal)
                     {
                         urls: "turn:openrelay.metered.ca:80",
@@ -204,26 +207,28 @@ export const CallProvider = ({ children }) => {
                         urls: "turn:openrelay.metered.ca:443",
                         username: "openrelayproject",
                         credential: "openrelayproject"
-                    },
-                    {
-                        urls: "turn:openrelay.metered.ca:443?transport=tcp",
-                        username: "openrelayproject",
-                        credential: "openrelayproject"
                     }
-                ]
-            });
             peerRef.current = peer;
 
+            // QUAN TRỌNG: Đẩy hình ảnh/âm thanh vào đường truyền
             stream.getTracks().forEach(track => peer.addTrack(track, stream));
 
+            // QUAN TRỌNG: Gửi địa chỉ kết nối cho đối phương
             peer.onicecandidate = (e) => {
                 if (e.candidate) {
                     socket.emit('call:ice', { to: toId, candidate: e.candidate });
                 }
             };
 
+            peer.oniceconnectionstatechange = () => {
+                console.log('[CallContext] ICE Connection State:', peer.iceConnectionState);
+            };
+
             peer.ontrack = (event) => {
-                if (event.streams[0]) setRemoteStream(event.streams[0]);
+                if (event.streams && event.streams[0]) {
+                    console.log('[CallContext] ontrack received', event.streams[0]);
+                    setRemoteStream(event.streams[0]);
+                }
             };
 
 
