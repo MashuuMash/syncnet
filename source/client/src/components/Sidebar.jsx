@@ -1,22 +1,28 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Users, Settings, LayoutDashboard, MessageCircle, ChevronLeft, ChevronRight, Archive, MessageSquare } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { socketService } from '../lib/socket';
 
-const SidebarItem = ({ to, icon: Icon, label, isCollapsed }) => {
+const SidebarItem = ({ to, icon: Icon, label, isCollapsed, hasBadge }) => {
   const location = useLocation();
   const isActive = location.pathname === to;
 
   return (
     <Link 
       to={to} 
-      className={`flex items-center gap-3 p-3 rounded-xl transition-all ${
+      className={`relative flex items-center gap-3 p-3 rounded-xl transition-all ${
         isActive 
         ? 'bg-primary text-white shadow-lg shadow-primary/30' 
         : 'hover:bg-gray-100 dark:hover:bg-white/5 text-gray-500 dark:text-gray-400'
       } ${isCollapsed ? 'justify-center' : ''} md:flex flex-col md:flex-row items-center gap-1 md:gap-3`}
       title={label}
     >
-      <Icon size={20} className="shrink-0" />
+      <div className="relative">
+        <Icon size={20} className="shrink-0" />
+        {hasBadge && (
+            <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 border border-white dark:border-[#1F1F1F] rounded-full animate-pulse" />
+        )}
+      </div>
       <span className={`text-[10px] md:text-sm font-bold whitespace-nowrap ${isCollapsed ? 'md:hidden' : ''} ${isActive ? 'block' : 'hidden md:block'}`}>
         {label}
       </span>
@@ -28,6 +34,38 @@ export default function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const user = JSON.parse(localStorage.getItem('user')) || { name: 'You' };
   const location = useLocation();
+  
+  const [hasUnreadChats, setHasUnreadChats] = useState(false);
+  const [hasUnreadGroups, setHasUnreadGroups] = useState(false);
+
+  useEffect(() => {
+    const socket = socketService.getSocket();
+    if (!socket) return;
+
+    const handleReceive = (msg) => {
+        // Nếu người dùng đang mở đúng trang chat/group đó, ta bỏ qua logic badge
+        // Còn nếu người dùng đang ở tab khác, ta bật đèn đỏ lên.
+        if (msg.groupId) {
+            if (!location.pathname.startsWith('/groups')) {
+                setHasUnreadGroups(true);
+            }
+        } else {
+            if (!location.pathname.startsWith('/chat')) {
+                setHasUnreadChats(true);
+            }
+        }
+    };
+
+    socket.on('receive_message', handleReceive);
+    
+    // Reset badges khi người dùng chuyển sang trang tương ứng
+    if (location.pathname.startsWith('/chat')) setHasUnreadChats(false);
+    if (location.pathname.startsWith('/groups')) setHasUnreadGroups(false);
+
+    return () => {
+        socket.off('receive_message', handleReceive);
+    };
+  }, [location.pathname]);
 
   const isChatOpen = (location.pathname.startsWith('/chat/') && location.pathname !== '/chat') || 
                      (location.pathname.startsWith('/archive/') && location.pathname !== '/archive');
@@ -54,10 +92,10 @@ export default function Sidebar() {
 
         <nav className="flex-1 space-y-2">
           <SidebarItem to="/" icon={LayoutDashboard} label="Dashboard" isCollapsed={isCollapsed} />
-          <SidebarItem to="/chat" icon={MessageCircle} label="Messages" isCollapsed={isCollapsed} />
+          <SidebarItem to="/chat" icon={MessageCircle} label="Messages" isCollapsed={isCollapsed} hasBadge={hasUnreadChats} />
           <SidebarItem to="/archive" icon={Archive} label="Archive" isCollapsed={isCollapsed} />
           <SidebarItem to="/friends" icon={Users} label="Friends" isCollapsed={isCollapsed} />
-          <SidebarItem to="/groups" icon={MessageSquare} label="Groups" isCollapsed={isCollapsed} />
+          <SidebarItem to="/groups" icon={MessageSquare} label="Groups" isCollapsed={isCollapsed} hasBadge={hasUnreadGroups} />
           <SidebarItem to="/settings" icon={Settings} label="Settings" isCollapsed={isCollapsed} />
         </nav>
 
@@ -82,9 +120,9 @@ export default function Sidebar() {
       {/* MOBILE BOTTOM NAV */}
       <div className={`md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white dark:bg-cyber-bg border-t border-gray-200 dark:border-white/10 flex items-center justify-around px-2 z-[100] transition-transform duration-300 ${isChatOpen ? 'translate-y-full' : 'translate-y-0'}`}>
         <SidebarItem to="/" icon={LayoutDashboard} label="Home" />
-        <SidebarItem to="/chat" icon={MessageCircle} label="Chat" />
+        <SidebarItem to="/chat" icon={MessageCircle} label="Chat" hasBadge={hasUnreadChats} />
         <SidebarItem to="/friends" icon={Users} label="People" />
-        <SidebarItem to="/groups" icon={MessageSquare} label="Groups" />
+        <SidebarItem to="/groups" icon={MessageSquare} label="Groups" hasBadge={hasUnreadGroups} />
         <SidebarItem to="/settings" icon={Settings} label="Settings" />
       </div>
     </>
