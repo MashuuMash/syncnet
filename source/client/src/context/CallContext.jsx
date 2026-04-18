@@ -203,9 +203,9 @@ export const CallProvider = ({ children }) => {
                         username: "openrelayproject",
                         credential: "openrelayproject"
                     },
-                    {
                         urls: "turn:openrelay.metered.ca:443",
                         username: "openrelayproject",
+                        credential: "openrelayproject"
                     }
                 ]
             });
