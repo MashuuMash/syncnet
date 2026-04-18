@@ -214,9 +214,18 @@ export const CallProvider = ({ children }) => {
             };
 
             peer.ontrack = (event) => {
-                if (event.streams && event.streams[0]) {
-                    console.log('[CallContext] ontrack received', event.streams[0]);
-                    setRemoteStream(event.streams[0]);
+                const stream = event.streams[0];
+                if (stream) {
+                    console.log('[CallContext] ontrack received', stream.getTracks().map(t => t.kind));
+                    // Khi gọi qua mạng, audio thường đến trước video. 
+                    // Ta cần tạo MediaStream mới để ép React render lại khi có track mới.
+                    setRemoteStream(new MediaStream(stream.getTracks()));
+                    
+                    // Lắng nghe thêm đề phòng browser add track sau
+                    stream.onaddtrack = () => {
+                        console.log('[CallContext] addtrack fired later');
+                        setRemoteStream(new MediaStream(stream.getTracks()));
+                    };
                 }
             };
 
@@ -288,7 +297,13 @@ export const CallProvider = ({ children }) => {
             };
 
             peer.ontrack = (event) => {
-                if (event.streams[0]) setRemoteStream(event.streams[0]);
+                const stream = event.streams[0];
+                if (stream) {
+                    setRemoteStream(new MediaStream(stream.getTracks()));
+                    stream.onaddtrack = () => {
+                        setRemoteStream(new MediaStream(stream.getTracks()));
+                    };
+                }
             };
 
             await peer.setRemoteDescription(new RTCSessionDescription(incomingCall.offer));
