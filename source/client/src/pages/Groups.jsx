@@ -25,6 +25,24 @@ export default function Groups() {
   const [selectedGroupForChat, setSelectedGroupForChat] = useState(null);
   const [selectedGroup, setSelectedGroup] = useState(null);
 
+  const [unreadCounts, setUnreadCounts] = useState(() => {
+    try {
+        const saved = sessionStorage.getItem('syncnet_unread_counts');
+        return saved ? JSON.parse(saved) : {};
+    } catch { return {}; }
+  });
+
+  useEffect(() => {
+    const syncUnreads = () => {
+        try {
+            const saved = sessionStorage.getItem('syncnet_unread_counts');
+            if (saved) setUnreadCounts(JSON.parse(saved));
+        } catch(e) {}
+    };
+    window.addEventListener('syncnet_unread_updated', syncUnreads);
+    return () => window.removeEventListener('syncnet_unread_updated', syncUnreads);
+  }, []);
+
   const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
 
   useEffect(() => {
@@ -88,6 +106,15 @@ export default function Groups() {
 
   const handleOpenChat = (group) => {
     setSelectedGroupForChat(group);
+    
+    // Clear unread counts for this group
+    const newCounts = { ...unreadCounts };
+    delete newCounts[group._id];
+    setUnreadCounts(newCounts);
+    sessionStorage.setItem('syncnet_unread_counts', JSON.stringify(newCounts));
+    
+    // Signal Sidebar to check global red dot status
+    setTimeout(() => window.dispatchEvent(new Event('syncnet_unread_updated')), 100);
   };
 
   const handleBackToGroups = () => {
@@ -221,7 +248,14 @@ export default function Groups() {
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h4 className="font-bold dark:text-white text-gray-900 truncate">{g.name}</h4>
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold dark:text-white text-gray-900 truncate">{g.name}</h4>
+                        {unreadCounts[g._id] > 0 && (
+                          <span className="bg-red-500 text-white text-[10px] min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center font-black animate-pulse shadow-md">
+                            {unreadCounts[g._id]}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-gray-500">{g.members?.length || 0} thành viên</p>
                     </div>
                   </div>

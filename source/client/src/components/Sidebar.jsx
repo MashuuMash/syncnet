@@ -43,9 +43,33 @@ export default function Sidebar() {
     if (!socket) return;
 
     const handleReceive = (msg) => {
-        // Nếu người dùng đang mở đúng trang chat/group đó, ta bỏ qua logic badge
-        // Còn nếu người dùng đang ở tab khác, ta bật đèn đỏ lên.
-        if (msg.groupId) {
+        // Cập nhật sessionStorage dictionary cho Chat.jsx
+        // Loại trừ các tin nhắn từ chính mình (người gửi = bản thân thì không đếm đỏ)
+        const getStrId = (id) => {
+            if (!id) return null;
+            if (typeof id === 'string') return id;
+            if (typeof id === 'object' && id._id) return id._id.toString();
+            return id.toString();
+        };
+
+        const senderIdStr = getStrId(msg.senderId);
+        const receiverIdStr = getStrId(msg.receiverId);
+        const msgGroupId = getStrId(msg.groupId);
+
+        if (senderIdStr && senderIdStr !== user._id) {
+            try {
+                let badgeId = msgGroupId || senderIdStr;
+                const saved = sessionStorage.getItem('syncnet_unread_counts');
+                let counts = saved ? JSON.parse(saved) : {};
+                counts[badgeId] = (counts[badgeId] || 0) + 1;
+                sessionStorage.setItem('syncnet_unread_counts', JSON.stringify(counts));
+                // Nếu Chat.jsx đang mở, báo nó update qua Event
+                window.dispatchEvent(new Event('syncnet_unread_updated'));
+            } catch(e) {}
+        }
+
+        // Bật đèn Sidebar menu chính
+        if (msgGroupId) {
             if (!location.pathname.startsWith('/groups')) {
                 setHasUnreadGroups(true);
             }
@@ -56,6 +80,17 @@ export default function Sidebar() {
         }
     };
 
+    const handleSync = () => {
+        try {
+            const saved = sessionStorage.getItem('syncnet_unread_counts');
+            const counts = saved ? JSON.parse(saved) : {};
+            if (Object.keys(counts).length === 0) {
+                 setHasUnreadChats(false);
+            }
+        } catch(e) {}
+    };
+
+    window.addEventListener('syncnet_unread_updated', handleSync);
     socket.on('receive_message', handleReceive);
     
     // Reset badges khi người dùng chuyển sang trang tương ứng
@@ -64,6 +99,7 @@ export default function Sidebar() {
 
     return () => {
         socket.off('receive_message', handleReceive);
+        window.removeEventListener('syncnet_unread_updated', handleSync);
     };
   }, [location.pathname]);
 

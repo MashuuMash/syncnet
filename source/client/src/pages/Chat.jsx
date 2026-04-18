@@ -96,7 +96,31 @@ export default function Chat({ isArchiveMode = false }) {
     const [uploadFiles, setUploadFiles] = useState([]);
 
     // Micro-UX State
-    const [unreadCounts, setUnreadCounts] = useState({});
+    // Khôi phục unreadCounts từ session/local storage
+    const [unreadCounts, setUnreadCounts] = useState(() => {
+        try {
+            const saved = sessionStorage.getItem('syncnet_unread_counts');
+            return saved ? JSON.parse(saved) : {};
+        } catch {
+            return {};
+        }
+    });
+
+    useEffect(() => {
+        const syncUnreads = () => {
+            try {
+                const saved = sessionStorage.getItem('syncnet_unread_counts');
+                if (saved) setUnreadCounts(JSON.parse(saved));
+            } catch(e) {}
+        };
+        window.addEventListener('syncnet_unread_updated', syncUnreads);
+        return () => window.removeEventListener('syncnet_unread_updated', syncUnreads);
+    }, []);
+
+    useEffect(() => {
+        sessionStorage.setItem('syncnet_unread_counts', JSON.stringify(unreadCounts));
+    }, [unreadCounts]);
+
     const [partnerTyping, setPartnerTyping] = useState(false);
     const typingTimeoutRef = useRef(null);
     const typingRef = useRef(false);
@@ -351,13 +375,8 @@ export default function Chat({ isArchiveMode = false }) {
                 }
 
             } else {
-
-                if (senderIdStr !== currentUser._id) {
-                    setUnreadCounts(prev => ({
-                        ...prev,
-                        [badgeId]: (prev[badgeId] || 0) + 1
-                    }));
-                }
+                // Unread counts are now handled globally by Sidebar.jsx 
+                // which updates sessionStorage and dispatches syncnet_unread_updated.
             }
         };
 
@@ -480,6 +499,16 @@ export default function Chat({ isArchiveMode = false }) {
         if (!selectedUser.isGroup) {
             socket.emit('mark_seen', { senderId: selectedUser._id });
         }
+
+        // Clear unread counts for this chat
+        setUnreadCounts(prev => {
+            const next = { ...prev };
+            delete next[selectedUser._id];
+            return next;
+        });
+
+        // Tell Sidebar to check if there are no more unread chats to hide the global dot
+        setTimeout(() => window.dispatchEvent(new Event('syncnet_unread_updated')), 100);
     }, [selectedUser]);
 
     useEffect(() => {
