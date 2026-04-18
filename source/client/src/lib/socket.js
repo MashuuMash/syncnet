@@ -49,7 +49,7 @@ class SocketService {
       });
     }
 
-    if (!this.socket.connected) {
+    if (!this.socket.connected && !this.socket.active) {
       this.socket.connect();
     }
 

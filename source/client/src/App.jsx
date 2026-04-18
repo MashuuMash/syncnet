@@ -85,12 +85,14 @@ function App() {
 
   // ================== SOCKET ==================
   useEffect(() => {
+    if (isCheckingAuth) return; // Wait until auth check is done
+    
     const token = localStorage.getItem("token")
     if (!token) return
 
     socketService.getSocket()
     // Socket listeners for calls moved to CallContext.jsx
-  }, [location.pathname]) // re-init after login
+  }, [isCheckingAuth]) // Only init once after auth is verified
 
   // ================== LOADING ==================
   if (isCheckingAuth) {
