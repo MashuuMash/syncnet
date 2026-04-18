@@ -206,8 +206,9 @@ export const CallProvider = ({ children }) => {
                     {
                         urls: "turn:openrelay.metered.ca:443",
                         username: "openrelayproject",
-                        credential: "openrelayproject"
                     }
+                ]
+            });
             peerRef.current = peer;
 
             // QUAN TRỌNG: Đẩy hình ảnh/âm thanh vào đường truyền
