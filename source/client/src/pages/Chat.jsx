@@ -1404,7 +1404,7 @@ export default function Chat({ isArchiveMode = false }) {
                     onClose={() => setViewingProfileId(null)}
                     currentFriends={friends}
                     onChat={(user) => {
-                        setSelectedUser(user);
+                        navigate(`/chat/${user._id}`);
                         setViewingProfileId(null);
                     }}
                 />

@@ -56,7 +56,7 @@ export default function Friends() {
 
   useEffect(() => { setCurrentPage(1); }, [activeTab, search]);
 
-  const handleChat = (user) => navigate('/chat', { state: { selectedUser: user } });
+  const handleChat = (user) => navigate(`/chat/${user._id}`);
 
   const handleAction = async (action, id) => {
     try {
