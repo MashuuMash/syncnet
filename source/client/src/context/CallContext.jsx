@@ -191,11 +191,22 @@ export const CallProvider = ({ children }) => {
             setLocalStream(stream);
 
             // Lấy ICE Servers xịn từ Metered.ca
-            const iceResponse = await fetch("https://syncnet-call.metered.live/api/v1/turn/credentials?apiKey=7ab14b5f62f064d50f931bc9c6faa1578d55");
-            const dynamicIceServers = await iceResponse.json();
+            let dynamicIceServers = [];
+            try {
+                const iceResponse = await fetch("https://syncnet-call.metered.live/api/v1/turn/credentials?apiKey=7ab14b5f62f064d50f931bc9c6faa1578d55");
+                dynamicIceServers = await iceResponse.json();
+            } catch (err) {
+                console.error("[CallContext] Failed to fetch Metered TURN servers:", err);
+            }
+
+            const iceServersConfig = [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                ...dynamicIceServers
+            ];
 
             const peer = new RTCPeerConnection({
-                iceServers: dynamicIceServers
+                iceServers: iceServersConfig
             });
             peerRef.current = peer;
 
@@ -205,7 +216,11 @@ export const CallProvider = ({ children }) => {
             // QUAN TRỌNG: Gửi địa chỉ kết nối cho đối phương
             peer.onicecandidate = (e) => {
                 if (e.candidate) {
+                    // Log để biết STUN/TURN có lấy được địa chỉ IP Public hay không
+                    console.log(`[CallContext] ICE Candidate generated: ${e.candidate.type} (${e.candidate.address}:${e.candidate.port})`);
                     socket.emit('call:ice', { to: toId, candidate: e.candidate });
+                } else {
+                    console.log('[CallContext] ICE Candidate gathering finished.');
                 }
             };
 
@@ -280,11 +295,22 @@ export const CallProvider = ({ children }) => {
             setLocalStream(stream);
 
             // Lấy ICE Servers xịn từ Metered.ca
-            const iceResponse = await fetch("https://syncnet-call.metered.live/api/v1/turn/credentials?apiKey=7ab14b5f62f064d50f931bc9c6faa1578d55");
-            const dynamicIceServers = await iceResponse.json();
+            let dynamicIceServers = [];
+            try {
+                const iceResponse = await fetch("https://syncnet-call.metered.live/api/v1/turn/credentials?apiKey=7ab14b5f62f064d50f931bc9c6faa1578d55");
+                dynamicIceServers = await iceResponse.json();
+            } catch (err) {
+                console.error("[CallContext] Failed to fetch Metered TURN servers:", err);
+            }
+
+            const iceServersConfig = [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                ...dynamicIceServers
+            ];
 
             const peer = new RTCPeerConnection({
-                iceServers: dynamicIceServers
+                iceServers: iceServersConfig
             });
             peerRef.current = peer;
 
@@ -292,8 +318,15 @@ export const CallProvider = ({ children }) => {
 
             peer.onicecandidate = (e) => {
                 if (e.candidate) {
+                    console.log(`[CallContext] ICE Candidate generated: ${e.candidate.type} (${e.candidate.address}:${e.candidate.port})`);
                     socket.emit('call:ice', { to: incomingCall.from, candidate: e.candidate });
+                } else {
+                    console.log('[CallContext] ICE Candidate gathering finished.');
                 }
+            };
+
+            peer.oniceconnectionstatechange = () => {
+                console.log('[CallContext] ICE Connection State:', peer.iceConnectionState);
             };
 
             peer.ontrack = (event) => {
