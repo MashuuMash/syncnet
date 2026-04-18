@@ -169,6 +169,10 @@ export default function Chat({ isArchiveMode = false }) {
     }, [selectedUser]);
 
     useEffect(() => {
+        chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }, [messages, selectedUser]);
+
+    useEffect(() => {
         // Updated handler for call history to refresh messages
         const handleHistoryUpdate = (e) => {
             const newMsg = e.detail;
@@ -286,11 +290,6 @@ export default function Chat({ isArchiveMode = false }) {
             processedMessagesRef.current.add(msg._id);*/
             if (!processedMessagesRef.current.has(msg._id)) {
                 processedMessagesRef.current.add(msg._id);
-
-                setMessages(prev => {
-                    if (prev.some(m => m._id === msg._id)) return prev;
-                    return [...prev, msg];
-                });
             }
 
             const senderIdStr = normalizeId(msg.senderId);
