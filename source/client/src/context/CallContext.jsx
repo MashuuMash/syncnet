@@ -190,25 +190,12 @@ export const CallProvider = ({ children }) => {
             localStreamRef.current = stream;
             setLocalStream(stream);
 
+            // Lấy ICE Servers xịn từ Metered.ca
+            const iceResponse = await fetch("https://syncnet-call.metered.live/api/v1/turn/credentials?apiKey=7ab14b5f62f064d50f931bc9c6faa1578d55");
+            const dynamicIceServers = await iceResponse.json();
+
             const peer = new RTCPeerConnection({
-                iceServers: [
-                    { urls: 'stun:stun.l.google.com:19302' },
-                    { urls: 'stun:stun1.l.google.com:19302' },
-                    { urls: 'stun:stun2.l.google.com:19302' },
-                    { urls: 'stun:stun3.l.google.com:19302' },
-                    { urls: 'stun:stun4.l.google.com:19302' },
-                    // Public test TURN server (Slower, but works for NAT traversal)
-                    {
-                        urls: "turn:openrelay.metered.ca:80",
-                        username: "openrelayproject",
-                        credential: "openrelayproject"
-                    },
-                    {
-                        urls: "turn:openrelay.metered.ca:443",
-                        username: "openrelayproject",
-                        credential: "openrelayproject"
-                    }
-                ]
+                iceServers: dynamicIceServers
             });
             peerRef.current = peer;
 
@@ -283,15 +270,12 @@ export const CallProvider = ({ children }) => {
             localStreamRef.current = stream;
             setLocalStream(stream);
 
+            // Lấy ICE Servers xịn từ Metered.ca
+            const iceResponse = await fetch("https://syncnet-call.metered.live/api/v1/turn/credentials?apiKey=7ab14b5f62f064d50f931bc9c6faa1578d55");
+            const dynamicIceServers = await iceResponse.json();
+
             const peer = new RTCPeerConnection({
-                iceServers: [
-                    { urls: 'stun:stun.l.google.com:19302' },
-                    // {
-                    //   urls: "turn:YOUR_TURN_SERVER_URL",
-                    //   username: "YOUR_USERNAME",
-                    //   credential: "YOUR_PASSWORD"
-                    // }
-                ]
+                iceServers: dynamicIceServers
             });
             peerRef.current = peer;
 

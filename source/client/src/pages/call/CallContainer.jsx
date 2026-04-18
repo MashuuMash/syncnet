@@ -19,9 +19,11 @@ export default function CallContainer({ userName, isVideo = false, localStream, 
   useEffect(() => {
     if (remoteVideoRef.current && remoteStream) {
       remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.play().catch(err => console.warn("Auto-play wait for interaction:", err));
     }
     if (audioRef.current && remoteStream) {
       audioRef.current.srcObject = remoteStream;
+      audioRef.current.play().catch(err => console.warn("Audio auto-play wait for interaction:", err));
     }
   }, [remoteStream]);
 
