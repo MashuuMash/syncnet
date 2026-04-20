@@ -159,9 +159,10 @@ Optional (for manual run):
 
 4. HOW TO RUN (LOCAL - DOCKER)
 -------------------------------------------------
-Step 1: Navigate to project root folder (syncnet)
+Step 1: Navigate to the source code root folder (source)
+cd source
 
-Step 2: Run the system:
+Step 2: Run the system (you must inside the source folder)
 
 docker-compose up --build --scale backend=3
 
