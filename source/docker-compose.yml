@@ -1,0 +1,52 @@
+services:
+
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27018:27017"
+    container_name: syncnet-mongo
+    restart: always
+    volumes:
+      - mongo_data:/data/db
+
+  redis:
+    image: redis:7
+    container_name: syncnet-redis
+    restart: always
+
+  seed:
+    build: ./server 
+    depends_on:
+      - mongodb
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/syncnet
+    command: sh -c "sleep 5 && node seed.js"
+    restart: "no" 
+
+  backend:
+    build: ./server
+    restart: always
+    depends_on:
+      - mongodb
+      - redis
+    environment:
+      - MONGO_URI=mongodb://mongodb:27017/syncnet
+      - JWT_SECRET=super_secret_jwt_key_here_please_change_later
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - uploads_data:/app/public/uploads
+
+  frontend:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    container_name: syncnet-frontend
+    restart: always
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
+  uploads_data:

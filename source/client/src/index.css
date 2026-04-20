@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-primary: var(--app-primary, #5865f2);
+  --color-primary-hover: var(--app-primary-hover, #3f8ef5);
+  --color-bg-base: var(--app-bg-base, #ffffff);
+  
+  --color-cyber-green: #00ff9c;
+  
+  /* Đón màu background tùy theo Theme */
+  --color-cyber-bg: var(--app-bg-dark, #050505);
+  --color-gray-50: var(--app-bg-light, #f9fafb);
+  --color-gray-900: var(--app-text, #111827);
+  
+  /* Đón màu bề mặt (Surfaces) như Sidebar, Panel */
+  --color-white: var(--app-surface-light, #ffffff);
+  --color-black: var(--app-surface-dark, #000000);
+}
+
+:root {
+  /* Default: Midnight Void (Dark) */
+  --app-primary: #5865f2;
+  --app-primary-hover: #3f8ef5;
+  --app-bg-dark: #1e1f22;
+  --app-surface-dark: #2b2d31;
+  --app-text: #111827;
+}
+
+/* Light Themes */
+[data-theme="Classic Day"] {
+  --app-primary: #3b82f6;
+  --app-primary-hover: #2563eb;
+  --app-bg-light: #f1f5f9; 
+  --app-surface-light: #ffffff;
+}
+
+[data-theme="Ocean Breeze"] {
+  --app-primary: #0ea5e9;
+  --app-primary-hover: #0284c7;
+  --app-bg-light: #e0f2fe; /* Rõ màu xanh biển hơn */
+  --app-surface-light: #f0f9ff;
+  --app-text: #0c4a6e;
+}
+
+[data-theme="Sakura Blossom"] {
+  --app-primary: #fb7185;
+  --app-primary-hover: #e11d48;
+  --app-bg-light: #fce7f3; /* Rõ màu hồng đào hơn */
+  --app-surface-light: #fdf2f8;
+  --app-text: #831843;
+}
+
+/* Dark Themes */
+[data-theme="Midnight Void"] {
+  --app-primary: #5865f2; 
+  --app-primary-hover: #3f8ef5;
+  --app-bg-dark: #1e1f22; 
+  --app-surface-dark: #2b2d31;
+}
+
+[data-theme="Cyberpunk Neon"] {
+  --app-primary: #00ff9c; 
+  --app-primary-hover: #00e68a;
+  --app-bg-dark: #050505; 
+  --app-surface-dark: #0c0c0c;
+}
+
+[data-theme="Crimson Night"] {
+  --app-primary: #e11d48; 
+  --app-primary-hover: #be123c;
+  --app-bg-dark: #1c0f13; 
+  --app-surface-dark: #29151c;
+}
+
+
+/* Các utility tùy chỉnh phải đặt sau @import */
+@utility scanline {
+  pointer-events: none;
+  position: fixed;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255,255,255,0.03),
+    rgba(255,255,255,0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.2;
+  mix-blend-mode: overlay;
+  animation: scanMove 6s linear infinite;
+}
+
+@keyframes scanMove {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(10px); }
+}

@@ -1,0 +1,87 @@
+ubuntu@ip-172-31-27-246:~/syncnet/source$ docker ps
+CONTAINER ID   IMAGE             COMMAND                  CREATED       STATUS       PORTS                                             NAMES
+<CONTAINER_ID>   source-frontend   "/docker-entrypoint.…"   2 hours ago   Up 2 hours   0.0.0.0:3000->80/tcp, [::]:3000->80/tcp           syncnet-frontend
+<CONTAINER_ID>    source-backend    "docker-entrypoint.s…"   2 hours ago   Up 2 hours   5000/tcp                                          source-backend-4
+<CONTAINER_ID>    source-backend    "docker-entrypoint.s…"   2 hours ago   Up 2 hours   5000/tcp                                          source-backend-6
+<CONTAINER_ID>    source-backend    "docker-entrypoint.s…"   2 hours ago   Up 2 hours   5000/tcp                                          source-backend-5
+<CONTAINER_ID>    mongo:7           "docker-entrypoint.s…"   5 hours ago   Up 5 hours   0.0.0.0:27018->27017/tcp, [::]:27018->27017/tcp   syncnet-mongo
+<CONTAINER_ID>    redis:7           "docker-entrypoint.s…"   5 hours ago   Up 5 hours   6379/tcp                                          syncnet-redis
+
+ubuntu@ip-172-31-27-246:~/syncnet/source$ sudo lsof -i -P -n
+COMMAND     PID            USER   FD   TYPE DEVICE SIZE/OFF NODE NAME
+systemd       1            root  160u  IPv4   4933      0t0  TCP *:22 (LISTEN)
+systemd       1            root  163u  IPv6   4935      0t0  TCP *:22 (LISTEN)
+chronyd     778         _chrony    5u  IPv4   7453      0t0  UDP 127.0.0.1:323
+chronyd     778         _chrony    6u  IPv6   7454      0t0  UDP [::1]:323
+systemd-n  6115 systemd-network   22u  IPv4 292900      0t0  UDP <PRIVATE_IP>:68
+systemd-r  6420 systemd-resolve   14u  IPv4  34790      0t0  UDP 127.0.0.53:53
+systemd-r  6420 systemd-resolve   15u  IPv4  34791      0t0  TCP 127.0.0.53:53 (LISTEN)
+systemd-r  6420 systemd-resolve   16u  IPv4  34792      0t0  UDP 127.0.0.54:53
+systemd-r  6420 systemd-resolve   17u  IPv4  34793      0t0  TCP 127.0.0.54:53 (LISTEN)
+sshd      15022            root    3u  IPv4   4933      0t0  TCP *:22 (LISTEN)
+sshd      15022            root    4u  IPv6   4935      0t0  TCP *:22 (LISTEN)
+turnserve 29224      turnserver   16u  IPv4 139862      0t0  UDP *:3478
+turnserve 29224      turnserver   18u  IPv4 139863      0t0  UDP *:3478
+turnserve 29224      turnserver   19u  IPv4 140837      0t0  TCP *:3478 (LISTEN)
+turnserve 29224      turnserver   21u  IPv4 140839      0t0  TCP *:3478 (LISTEN)
+docker-pr 36497            root    8u  IPv4 208554      0t0  TCP *:27018 (LISTEN)
+docker-pr 36503            root    8u  IPv6 208555      0t0  TCP *:27018 (LISTEN)
+nginx     49237            root    5u  IPv4 282723      0t0  TCP *:80 (LISTEN)
+nginx     49237            root    6u  IPv4 282724      0t0  TCP *:443 (LISTEN)
+nginx     49238        www-data    5u  IPv4 282723      0t0  TCP *:80 (LISTEN)
+nginx     49238        www-data    6u  IPv4 282724      0t0  TCP *:443 (LISTEN)
+nginx     49238        www-data   11u  IPv4 293099      0t0  TCP <PRIVATE_IP>:443-><EXTERNAL_IP>:12507 (ESTABLISHED)
+nginx     49239        www-data    5u  IPv4 282723      0t0  TCP *:80 (LISTEN)
+nginx     49239        www-data    6u  IPv4 282724      0t0  TCP *:443 (LISTEN)
+docker-pr 49892            root    8u  IPv4 285127      0t0  TCP *:3000 (LISTEN)
+docker-pr 49898            root    8u  IPv6 285128      0t0  TCP *:3000 (LISTEN)
+sshd      50199            root    4u  IPv4 291308      0t0  TCP <PRIVATE_IP>:22-><EXTERNAL_IP>:17252 (ESTABLISHED)
+sshd      50314          ubuntu    4u  IPv4 291308      0t0  TCP <PRIVATE_IP>:22-><EXTERNAL_IP>:17252 (ESTABLISHED)
+
+ubuntu@ip-172-31-27-246:~/syncnet/source$ sudo ufw status
+Status: inactive
+
+ubuntu@ip-172-31-27-246:~/syncnet/source$ sudo iptables -L -n
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination
+
+Chain FORWARD (policy DROP)
+target     prot opt source               destination
+DOCKER-USER  0    --  0.0.0.0/0            0.0.0.0/0
+DOCKER-FORWARD  0    --  0.0.0.0/0            0.0.0.0/0
+
+Chain OUTPUT (policy ACCEPT)
+target     prot opt source               destination
+
+Chain DOCKER (2 references)
+target     prot opt source               destination
+ACCEPT     6    --  0.0.0.0/0            <DOCKER_NETWORK_IP>           tcp dpt:80
+ACCEPT     6    --  0.0.0.0/0            <DOCKER_NETWORK_IP>           tcp dpt:27017
+DROP       0    --  0.0.0.0/0            0.0.0.0/0
+DROP       0    --  0.0.0.0/0            0.0.0.0/0
+
+Chain DOCKER-BRIDGE (1 references)
+target     prot opt source               destination
+DOCKER     0    --  0.0.0.0/0            0.0.0.0/0
+DOCKER     0    --  0.0.0.0/0            0.0.0.0/0
+
+Chain DOCKER-CT (1 references)
+target     prot opt source               destination
+ACCEPT     0    --  0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+ACCEPT     0    --  0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+
+Chain DOCKER-FORWARD (1 references)
+target     prot opt source               destination
+DOCKER-CT  0    --  0.0.0.0/0            0.0.0.0/0
+DOCKER-INTERNAL  0    --  0.0.0.0/0            0.0.0.0/0
+DOCKER-BRIDGE  0    --  0.0.0.0/0            0.0.0.0/0
+ACCEPT     0    --  0.0.0.0/0            0.0.0.0/0
+ACCEPT     0    --  0.0.0.0/0            0.0.0.0/0
+
+Chain DOCKER-INTERNAL (1 references)
+target     prot opt source               destination
+
+Chain DOCKER-USER (1 references)
+target     prot opt source               destination
+
+
