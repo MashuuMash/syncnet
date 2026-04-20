@@ -135,7 +135,8 @@ syncnet/
 │   │
 │   ├── package-lock.json           # Main orchestration file (IMPORTANT)
 │   └── docker-compose.yml
-├── 523H0061_523H0097_523H0039.docx
+├── 523H0061_523H0097_523H0039.docx # Report (Words)
+├── 523H0061_523H0097_523H0039.pdf # Report (PDF)
 ├── Nhom_DAF02.xlsx
 └── readme.txt
 
