@@ -243,8 +243,8 @@ Redis (Pub/Sub)
 
 10. VIDEO DEMO
 -------------------------------------------------
-Link via Youtube: https://youtu.be/l3MNg8OYP8Q
-
+Link via Youtube: https://youtu.be/o7b7Qn9Gwrk
+Linke via GoogleDrive: https://drive.google.com/file/d/14mshVWHb147IbhARhxTR4s2gbE1OyRe9/view?usp=drive_link
 
 11. NOTES
 -------------------------------------------------
